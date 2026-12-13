@@ -72,19 +72,19 @@ Resolve the companion's engine, model and effort per field in this order
 (same-engine review is valid):
 
 1. **Explicit operator choices** apply to whichever fields the operator named.
-2. **User participant defaults (`peer-companions`)** apply to remaining
-   unspecified fields only when user participant defaults configuration is
-   available and supplies an entry for the host engine. If an explicit operator
-   engine choice overrides the mapped engine, discard mapped model and effort
-   values that are incompatible with the chosen engine rather than carrying
-   them over.
-3. **Engine fallback when engine is still unspecified:** a Codex host defaults
-   to Claude and a Claude host defaults to Codex. Any other host engine without
-   a `peer-companions` entry (such as Antigravity) has no implicit opposite
-   engine: ask the operator for the companion choice rather than guessing.
+2. Resolve the target checkout with `node tools/resolve.mjs --repo <checkout>`
+   from this skill's real package root. Include any active plan and phase.
+   For implementation use `implementation-peer`, for planning use `planning-peer`,
+   and for standalone review or decisions use `R1` unless another seat was requested.
+   Repository, plan, phase and operator assignments or profile overrides take
+   precedence over compatible personal `peer-companions` preferences, which
+   in turn take precedence over shared defaults. Discard incompatible model
+   or effort fields when the explicit engine changes. Never silently substitute.
+3. For a review outside a Git checkout use the package's shared profiles
+   directly, subject to the same operator and personal preferences.
 4. **Model and effort after any valid engine is established** (whether from an
    explicit operator engine choice, a `peer-companions` entry or the
-   Claude/Codex fallback): fill an unsupplied model from the selected engine's
+   resolved role): fill an unsupplied model from the selected engine's
    operator-configured model in that engine's runtime configuration, and fill
    an unsupplied effort from the host's reasoning effort (or its supported
    equivalent when labels differ). Before launching the companion on any

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { backup, checkCatalog, orcaCommand, prerequisite, previousSource, runtime } from './lib/ioka-orca.mjs';
 import { runInstall } from './install.mjs';
 import { sourceRoot, terminal } from './lib/cli.mjs';
 import { git } from './lib/git.mjs';
@@ -20,11 +21,18 @@ export function cloneOrigin(root) {
 function requireOrigin(root, owner, readOrigin) {
   const url = readOrigin(root);
   const match =
-    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)(iokaio|corrabora)\/peer-skills-and-workflows(?:\.git)?\/?$/i.exec(
+    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)(iokaio|corrabora|corrobora-io)\/peer-skills-and-workflows(-private)?(?:\.git)?\/?$/i.exec(
       url,
     );
-  if (match?.[1].toLowerCase() !== owner)
-    throw new Error(root + ': expected a persistent clone of ' + owner + '/peer-skills-and-workflows');
+  const actual = match?.[1].toLowerCase();
+  if (owner === 'iokaio' ? actual !== owner || !match[2] : !['corrabora', 'corrobora-io'].includes(actual) || match[2])
+    throw new Error(
+      root +
+        ': expected a persistent clone of ' +
+        owner +
+        '/peer-skills-and-workflows' +
+        (owner === 'iokaio' ? '-private' : ''),
+    );
 }
 
 function exists(file) {
@@ -61,16 +69,11 @@ function reportWorkers(repo, out) {
         '(assignment ' + worker.assignedBy + ', profile ' + worker.profileFrom + ')',
       ].join(' '),
     );
+  return resolved.assignments;
 }
 
 function checkOrca(host, scopes, out) {
-  const command =
-    host.env.ORCA_CLI_COMMAND ||
-    (host.env.ORCA_DEV_REPO_ROOT
-      ? 'orca-dev'
-      : host.platform === 'linux' && !host.env.ORCA_TERMINAL_HANDLE
-        ? 'orca-ide'
-        : 'orca');
+  const command = orcaCommand(host);
   const cli = path.isAbsolute(command)
     ? fs.statSync(command, { throwIfNoEntry: false })?.isFile()
     : commandOnPath(command, host);
@@ -87,18 +90,26 @@ function checkOrca(host, scopes, out) {
 }
 
 // Only the fork entry point authorizes migration. Never run code from the old checkout.
-export function runIoka(argv, { host = hostContext(), out = terminal, readOrigin = cloneOrigin } = {}) {
+export function runIoka(
+  argv,
+  { host = hostContext(), out = terminal, readOrigin = cloneOrigin, call = runtime(host) } = {},
+) {
   const [action, ...args] = argv;
   const { values } = parseArgs({
     args,
-    options: { from: { type: 'string' }, repo: { type: 'string' }, preview: { type: 'boolean' } },
+    options: {
+      live: { type: 'boolean' },
+      from: { type: 'string' },
+      repo: { type: 'string' },
+      preview: { type: 'boolean' },
+    },
   });
   if (
-    !['install', 'doctor', 'migrate', 'update'].includes(action) ||
-    (action === 'migrate') !== (values.from !== undefined)
+    !['install', 'doctor', 'migrate', 'update', 'setup-orca'].includes(action) ||
+    (action !== 'setup-orca' && (action === 'migrate') !== (values.from !== undefined))
   )
     throw new Error(
-      'Usage: node tools/ioka.mjs install|update|doctor|migrate [--from <Corrabora clone>] [--repo <target>] [--preview]',
+      'Usage: node tools/ioka.mjs install|update|doctor|migrate|setup-orca [--live] [--from <Corrabora clone>] [--repo <target>] [--preview]',
     );
   const version = git(['--version']).trim();
   out.info('Source ' + sourceRoot + ' | Node ' + process.version + ' | ' + version);
@@ -116,7 +127,18 @@ export function runIoka(argv, { host = hostContext(), out = terminal, readOrigin
   const ready = checkOrca(host, scopes, out);
   const duplicate = pluginConflicts(host, engines, out);
   const current = checkPluginPayload({ sourceRoot, out });
-  reportWorkers(path.resolve(values.repo ?? sourceRoot), out);
+  const assignments = reportWorkers(path.resolve(values.repo ?? sourceRoot), out);
+  const setup = action === 'setup-orca';
+  let installOrca;
+  if (setup || values.live) {
+    const installed = checkCatalog(assignments, call, out);
+    if (setup) {
+      const targets = [...new Set([...engines, ...Object.values(assignments).map((a) => a.agent)])].filter((id) =>
+        installed.has(id),
+      );
+      installOrca = prerequisite(call, targets, out);
+    }
+  }
   const flags = engines.flatMap((id) => ['--engine', id]);
   if (action === 'doctor') {
     const status = runInstall(['check', ...flags], { host, out });
@@ -124,7 +146,8 @@ export function runIoka(argv, { host = hostContext(), out = terminal, readOrigin
   }
   if (duplicate || !current || !checkReferences({ sourceRoot, out })) return 1;
   let replaceFrom;
-  if (action === 'migrate') {
+  if (setup && values.from === undefined) values.from = previousSource(scopes, sourceRoot);
+  if (values.from !== undefined) {
     if (!values.from.trim()) throw new Error('Specify the previous checkout');
     replaceFrom = fs.realpathSync.native(values.from);
     requireOrigin(replaceFrom, 'corrabora', readOrigin);
@@ -146,6 +169,11 @@ export function runIoka(argv, { host = hostContext(), out = terminal, readOrigin
   if (values.preview) {
     out.info('Link and hook preview passed. No changes made.');
     return 0;
+  }
+  if (setup || replaceFrom) backup(host, engines, scopes, out);
+  if (setup) {
+    installOrca();
+    if (!checkOrca(host, scopes, out)) return 1;
   }
   return runInstall(['link', ...flags], { host, out, replaceFrom }) || runInstall(['check', ...flags], { host, out });
 }

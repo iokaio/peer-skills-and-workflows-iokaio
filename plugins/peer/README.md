@@ -33,6 +33,12 @@ inventing acceptance or implying delivery. The [ADR format](docs/guidance/adr-fo
 [adoption guidance](docs/guidance/record-format-adoption.md) own record structure
 and revision rules.
 
+## Planning
+
+Use [peer-plan](skills/peer-plan/SKILL.md) to draft plans under applicable
+project guidance. Request a planning peer for independent critique. The
+[portable rubric](skills/peer-plan/references/plan.md) fills gaps when needed.
+
 ## Peer review
 
 Ask to “conduct a peer review” for [peer-review](skills/peer-review/SKILL.md).
@@ -57,11 +63,7 @@ as complete. Non-executable work uses explicit inspection conditions.
 
 The peer skills need Orca, but no plan or workflow binding. Companion selection
 follows [peer-review's field precedence](skills/peer-review/SKILL.md#establish-the-review):
-explicit operator choices per field, then compatible `peer-companions` user
-participant defaults when available, then Claude↔Codex fallback (while other
-unmapped host engines such as Antigravity ask the operator rather than
-guessing), deriving any still-unsupplied model and effort for the chosen
-engine. Peer agreement preserves
+explicit requests, layered role assignments and compatible participant preferences. See [the role table](IOKA.md). Peer agreement preserves
 existing execution, publication and formal review gates. The skills own their
 protocol; [acceptance scenarios](tests/skills/scenarios) exercise
 its boundaries.
@@ -100,13 +102,14 @@ execution releases; [Review](workflow/REVIEW.md) defines the rotation.
 
 ## Install
 
-Use a permanent clone of `iokaio/peer-skills-and-workflows`. Read
+Use a permanent clone of `iokaio/peer-skills-and-workflows-private`. Read
 [INSTALL.md](INSTALL.md) for prerequisites and migration before installing.
 For a fresh machine with Node.js 22+ and Git 2.31+ run these from the clone.
 
 ```powershell
-.\install.ps1 install
-.\install.ps1 doctor
+.\install.ps1 setup-orca -Preview
+.\install.ps1 setup-orca
+.\install.ps1 doctor -Live
 ```
 
 Without PowerShell use `node tools/ioka.mjs install` and `node tools/ioka.mjs doctor`.

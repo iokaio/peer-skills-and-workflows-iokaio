@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { after } from 'node:test';
+import { test } from '../test-support/links.mjs';
 import { emptyCounts, observationFor } from '../lib/succession.mjs';
 import { currentSession, initialize, update } from '../lib/successor.mjs';
 import { writeAntigravityRegistry, writeAntigravitySteeringMetadata } from '../test-support/antigravity-fixture.mjs';
@@ -305,7 +306,11 @@ test('successor observeState persists and reuses antigravity-producer-logs.json 
   const home = path.join(scratch, 'chain-home');
   fs.mkdirSync(workspace, { recursive: true });
   fs.mkdirSync(home, { recursive: true });
-  const host = { platform: 'linux', env: { XDG_STATE_HOME: path.join(home, 'state') }, home };
+  const host = {
+    platform: process.platform,
+    env: { LOCALAPPDATA: home, XDG_STATE_HOME: path.join(home, 'state') },
+    home,
+  };
   const caller = currentSession({ engine: 'antigravity', session: f.session, log: f.log, host });
   const chain = initialize({ caller, workspace, task: 'Producer index check', storage: 'external', host });
   const chainIndex = path.join(chain.root, 'antigravity-producer-logs.json');

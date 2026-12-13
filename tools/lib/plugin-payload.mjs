@@ -58,6 +58,7 @@ export const PAYLOAD_EXCLUSIONS = [
   'tools/commit-verify.mjs',
   'tools/install-hooks.mjs',
   'tools/ioka.mjs',
+  'tools/lib/ioka-orca.mjs',
   'tools/generate-plugin.mjs',
   'tools/package-plugin.mjs',
   'tools/check-release-pr.mjs',

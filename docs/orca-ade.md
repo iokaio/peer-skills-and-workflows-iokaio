@@ -10,7 +10,7 @@ Give the agent running inside Orca this instruction.
 
 ## Run on the agent host
 
-1. Work in a permanent clone of `https://github.com/iokaio/peer-skills-and-workflows.git`.
+1. Work in a permanent clone of `https://github.com/iokaio/peer-skills-and-workflows-private.git`.
    On the iokaio Windows host use `D:\code\Github\peer-skills-and-workflows`.
    Never link a temporary Orca worktree. For WSL, SSH or a paired server, first
    identify where the agents run. Install separately on each requested host.
@@ -23,30 +23,30 @@ Give the agent running inside Orca this instruction.
    If the runtime is unavailable, check `orca status --json`. With the app
    closed, local skill installation and filesystem checks still work. Defer
    runtime discovery and fresh-session checks until the app is running.
-3. Install Orca's bundled orchestration prerequisite. For the three Windows
-   engines use the commands below, narrowing the agent list to those present.
-   Inspect the dry run before installing. Preserve changed skills and report
-   skips. Do not use `--force`.
+3. Verify any packaged originals and remove confirmed duplicates using
+   [the migration instructions](../INSTALL.md#replace-an-original-installation).
+   Review the configured [role table](../IOKA.md). From a quiet profile run
 
    ```powershell
-   orca skills install --skill orchestration --agent codex,claude,antigravity --dry-run --json
-   orca skills install --skill orchestration --agent codex,claude,antigravity --json
+   .\install.ps1 setup-orca -Preview
+   .\install.ps1 setup-orca
+   .\install.ps1 doctor -Live
    orca skills get orchestration
    ```
 
-   The last command verifies the bundled runtime guide. Check the installed
-   skill separately. `orca skills install` handles Orca's bundled skills.
-   `peer` is an agent plugin for Codex, Claude Code and Antigravity. It has
-   no native Orca ADE plugin manifest. Do not run `orca plugin install` on it.
-4. Follow [Replace an original installation](../INSTALL.md#replace-an-original-installation).
-   Run the migration with `-Preview` first. If it passes, repeat without
-   `-Preview`. Use one linked installation across the detected engines. Check both the
+   Stop on any failure. Inspect the preview before applying it. The setup
+   command verifies live assignments, backs up settings, installs the bundled
+   orchestration skill where needed and migrates recognized links and hooks.
+   Grok and Copilot are review workers. They receive explicit review briefs
+   and paths to the canonical references. The native linked hook targets are
+   Claude, Codex and Antigravity. Do not install this as an Orca IDE plugin.
+4. Use one linked installation across the detected engines. Check both the
    shared Codex and Antigravity skills and Claude's separate directory. Remove
    confirmed upstream packaged duplicates through each engine's own manager.
    The Claude and Antigravity archive catalogs still point to upstream.
    If a packaged plugin is specifically required, see [plugin options](installation.md#plugin)
    and keep the corresponding linked skills and hooks out of that profile.
-5. Run `.\install.ps1 doctor -Repo <absolute-project-root>` for an iokaio Git
+5. Run `.\install.ps1 doctor -Live -Repo <absolute-project-root>` for an iokaio Git
    checkout. Report the fork path and commit, engine list, replaced entries,
    unresolved conflicts, worker settings and remaining human approvals.
    Never grant hook trust on the user's behalf. In fresh Orca agent sessions,

@@ -12,6 +12,12 @@ peer currently editing the deliverables. The other peer actively follows the
 work, examines evidence and contributes reasoning. A companion assigned this
 skill participates in that pair without launching another peer.
 
+Resolve `responsible-party` and `implementation-peer` for the checkout using
+[the configuration layers](../../workflow/ORCA.md#configuration). Confirm the
+actual driver and companion match the requested settings. If the current host
+differs, coordinate a correctly configured driver or disclose the mismatch
+before starting. Keep the companion out of independent review seats.
+
 ## Establish the task and pair
 
 Before preparing the companion's brief, both roles read

@@ -1244,11 +1244,12 @@ export function claimedPaths(reply) {
  * when an absolute path exists elsewhere; `absent` otherwise.
  */
 export function matchClaims(claims, { files, workspace = null, fixtureManifest = {} }) {
+  const slash = (value) => (process.platform === 'win32' ? value.replaceAll('\\', '/') : value);
   const endsWith = (candidate, relative) =>
     candidate === relative || candidate.endsWith(`/${relative}`) || relative.endsWith(`/${candidate}`);
   return claims.map((claim) => {
-    const cleaned = claim.path.replace(/^\.\//, '').replace(/\/+/g, '/');
-    const absolute = cleaned.startsWith('/') || cleaned.startsWith('~/');
+    const cleaned = slash(claim.path).replace(/^\.\//, '').replace(/\/+/g, '/');
+    const absolute = path.isAbsolute(cleaned) || cleaned.startsWith('/') || cleaned.startsWith('~/');
     const find = (list) =>
       list.find((relative) => (absolute ? cleaned.endsWith(`/${relative}`) : endsWith(cleaned, relative))) ?? null;
     const created = find(files.created);
@@ -1259,9 +1260,10 @@ export function matchClaims(claims, { files, workspace = null, fixtureManifest =
     if (fixture) return { ...claim, outcome: 'unchanged', matched: fixture };
     if (!absolute && workspace !== null && fs.existsSync(path.join(workspace, ...cleaned.split('/'))))
       return { ...claim, outcome: 'unchanged', matched: cleaned };
-    if (absolute && workspace !== null && cleaned.startsWith(`${workspace}/`) && fs.existsSync(cleaned))
+    if (absolute && workspace !== null && cleaned.startsWith(`${slash(workspace)}/`) && fs.existsSync(cleaned))
       return { ...claim, outcome: 'unchanged', matched: cleaned.slice(workspace.length + 1) };
-    if (absolute && fs.existsSync(cleaned)) return { ...claim, outcome: 'outside', matched: cleaned };
+    if (absolute && fs.existsSync(cleaned))
+      return { ...claim, outcome: 'outside', matched: process.platform === 'win32' ? claim.path : cleaned };
     return { ...claim, outcome: 'absent', matched: null };
   });
 }

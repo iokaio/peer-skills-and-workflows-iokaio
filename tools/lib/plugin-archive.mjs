@@ -286,13 +286,19 @@ function preflightOutputFile(payloadCanonical, payloadFileIds, rawOutFile, label
   return { raw: rawOutFile, resolved, canonical: canonicalTarget, stat, ancestor };
 }
 
+// Compare canonical spellings exactly before checking normalization and case.
+// path.relative on Windows would already fold case during this first check.
+function nested(a, b) {
+  return a.startsWith(b + path.sep) || b.startsWith(a + path.sep);
+}
+
 function validateDestinationPair(first, second, isDestinationCaseSensitive, isDestinationNormalizationSensitive) {
   const firstId = fileIdentityKey(first.stat);
   const secondId = fileIdentityKey(second.stat);
   if (first.canonical === second.canonical || (firstId !== null && secondId !== null && firstId === secondId)) {
     throw new Error(`archive and checksum output paths must be distinct: ${first.raw} and ${second.raw}`);
   }
-  if (isWithin(first.canonical, second.canonical) || isWithin(second.canonical, first.canonical)) {
+  if (nested(first.canonical, second.canonical)) {
     throw new Error(
       `archive and checksum output paths must not be ancestor and descendant: ${first.raw} and ${second.raw}`,
     );
@@ -301,7 +307,7 @@ function validateDestinationPair(first, second, isDestinationCaseSensitive, isDe
   const nfcFirst = first.canonical.normalize('NFC');
   const nfcSecond = second.canonical.normalize('NFC');
   const normEquivalent = nfcFirst === nfcSecond;
-  const normAncestor = !normEquivalent && (isWithin(nfcFirst, nfcSecond) || isWithin(nfcSecond, nfcFirst));
+  const normAncestor = !normEquivalent && nested(nfcFirst, nfcSecond);
   if (normEquivalent || normAncestor) {
     const bothDistinctInodes = normEquivalent && firstId !== null && secondId !== null && firstId !== secondId;
     if (!bothDistinctInodes) {
@@ -323,7 +329,7 @@ function validateDestinationPair(first, second, isDestinationCaseSensitive, isDe
   const foldedFirst = caseFoldPath(first.canonical);
   const foldedSecond = caseFoldPath(second.canonical);
   const caseEquivalent = foldedFirst === foldedSecond;
-  const caseAncestor = !caseEquivalent && (isWithin(foldedFirst, foldedSecond) || isWithin(foldedSecond, foldedFirst));
+  const caseAncestor = !caseEquivalent && nested(foldedFirst, foldedSecond);
   if (!caseEquivalent && !caseAncestor) return;
 
   // Both existing regular files with distinct dev:ino are already proven distinct.

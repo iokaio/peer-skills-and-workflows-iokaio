@@ -6,7 +6,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { after } from 'node:test';
+import { test } from '../test-support/links.mjs';
 import { fileURLToPath } from 'node:url';
 import { generatePluginPayload, PAYLOAD_DIRECTORY, PAYLOAD_PARTS } from '../lib/plugin-payload.mjs';
 import { checkPluginPackage } from '../lib/plugin-package.mjs';
@@ -67,7 +68,9 @@ test('the complete gate rejects a payload that differs from its authoring source
     executableBit: () => fs.chmodSync(path.join(payload, 'tools/successor.mjs'), 0o755),
   };
   for (const [name, mutate] of Object.entries(mutations)) {
-    await t.test(name, () => {
+    await t.test(name, (t) => {
+      if (name === 'executableBit' && process.platform === 'win32')
+        return t.skip('Windows does not persist POSIX executable bits');
       generatePluginPayload(source);
       errors.length = 0;
       assert.equal(

@@ -97,6 +97,7 @@ const LOCAL_PROBES = [
 // broad and bounded: it finds newly added guidance by name, and the skill
 // decides what each file governs.
 const CANDIDATES = [
+  ['guidance', /^(?:.*\/)?PLAN-GUIDANCE\.md$/i],
   ['instructions', /^(?:.*\/)?(?:AGENTS|CLAUDE|GEMINI)\.md$/i],
   ['instructions', /^(?:\.(?:claude|codex|agents|gemini|agent)|_agents|_agent)\/.+/],
   [
@@ -372,7 +373,7 @@ export function ignoreCoverage(checkout) {
 
 /** Git's local exclude file for this repository, shared by all its worktrees. */
 export function excludeFile(checkout) {
-  return gitPaths([['--git-path', 'info/exclude']], { cwd: checkout })[0];
+  return path.normalize(gitPaths([['--git-path', 'info/exclude']], { cwd: checkout })[0]);
 }
 
 /** True when `text` already holds the exact narrow rule on a line of its own. */

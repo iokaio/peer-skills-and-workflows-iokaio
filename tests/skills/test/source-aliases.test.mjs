@@ -9,7 +9,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { after } from 'node:test';
+import { test } from '../../../tools/test-support/links.mjs';
 import { engineFor } from '../lib/engines.mjs';
 import { aliasBodyMatch, classifySourceReads, inspectAttempt, sourceAliases } from '../lib/inspect.mjs';
 import { readJson } from '../lib/common.mjs';

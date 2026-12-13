@@ -16,6 +16,7 @@ export const ROLE_SKILLS = ['plan-coordinator', 'plan-responsible-party', 'plan-
 export const WORKFLOW_SKILLS = [
   'bind-agent-workflow',
   ...ROLE_SKILLS,
+  'peer-plan',
   'peer-review',
   'peer-decision-making',
   'peer-implementation',
@@ -49,6 +50,7 @@ export const SKILL_SETS = {
     skills: WORKFLOW_SKILLS,
     dependencies: ['writing'],
     references: [
+      ['skills', 'peer-plan', 'references', 'plan.md'],
       ['workflow', 'PROCESS.md'],
       ['workflow', 'ORCA.md'],
       ['workflow', 'RECORDS.md'],

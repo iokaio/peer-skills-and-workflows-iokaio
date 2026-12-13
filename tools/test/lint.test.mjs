@@ -130,7 +130,7 @@ test('lint() lints a checkout with the repository configuration and reports each
   const dirty = await lint({ root });
   assert.deepEqual([dirty.ok, dirty.files], [false, 2], dirty.report);
   assert.ok(dirty.errors >= 1);
-  assert.match(dirty.report, /tools\/dirty\.mjs/);
+  assert.match(dirty.report.replaceAll('\\', '/'), /tools\/dirty\.mjs/);
   assert.match(dirty.report, /no-unused-vars/);
 });
 

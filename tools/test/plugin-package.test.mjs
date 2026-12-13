@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { runCheck } from '../../devops/scripts/check.mjs';
 import { registry, runCheckSuite } from '../../devops/scripts/lint.mjs';
@@ -73,7 +73,7 @@ test('the offline gate validates the native package and rejects drift', async (t
     0,
     'the canonical gate runs the native package validator',
   );
-  const { checkPluginPackage } = await import(validator);
+  const { checkPluginPackage } = await import(pathToFileURL(validator).href);
   const errors = [];
   const out = {
     info() {},

@@ -39,7 +39,12 @@ function source(name, { toolchain = false } = {}) {
   ]) {
     fs.cpSync(path.join(root, part), path.join(dir, part), { recursive: true });
   }
-  if (toolchain) fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
+  if (toolchain)
+    fs.symlinkSync(
+      path.join(root, 'node_modules'),
+      path.join(dir, 'node_modules'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
   git(dir, 'init', '-q');
   fs.appendFileSync(path.join(dir, '.gitignore'), '/node_modules\n');
   return dir;

@@ -7,7 +7,7 @@ Use separate profiles or a separate OS account if you need isolation.
 
 **For an Orca ADE agent, follow [the Orca instructions](docs/orca-ade.md).**
 Use the linked installation for Codex, Claude Code and Antigravity. It supplies
-the 16 skills, workflow files, runtime tools and successor hooks. Installing
+the 17 skills, workflow files, runtime tools and successor hooks. Installing
 a second copy of the `peer` plugin can duplicate skills and hook execution.
 
 ## Start here
@@ -17,13 +17,13 @@ No npm install, build, release, administrator access or GitHub publication is
 needed for normal use. Run as the account that starts the agents.
 
 ```powershell
-git clone https://github.com/iokaio/peer-skills-and-workflows.git
-Set-Location peer-skills-and-workflows
+git clone https://github.com/iokaio/peer-skills-and-workflows-private.git
+Set-Location peer-skills-and-workflows-private
 .\install.ps1 doctor
 ```
 
 Reuse an existing clone if available. Confirm `git remote get-url origin`
-identifies `iokaio/peer-skills-and-workflows`. The wrapper checks the clone's
+identifies `iokaio/peer-skills-and-workflows-private`. The wrapper checks the clone's
 local origin and expects a regular clone with its own `.git/config`.
 Use `node tools/ioka.mjs doctor` on any supported platform without PowerShell.
 Actions take the same names. Use `--from`, `--repo` and `--preview` for the Node CLI.
@@ -34,6 +34,20 @@ Orca executable and installed orchestration skill. It reports the configured
 plan workers and where their defaults came from. Pass `-Repo <project-root>`
 for project overrides. It cannot establish model availability, hook trust,
 runtime access or which skills a running agent has loaded.
+
+## Orca setup
+
+From the permanent clone with Orca running, run `.\install.ps1 setup-orca -Preview`.
+Review proposed changes and stop any other sessions using the old links.
+Run `.\install.ps1 setup-orca` and then `.\install.ps1 doctor -Live`.
+Use `node tools/ioka.mjs setup-orca` and `doctor --live` without PowerShell.
+Setup checks live models for all assigned roles and detects a single old
+linked checkout. It backs up affected hook settings, receipts and a link
+manifest under `~/.agents/.iokaio-backups` before changing them. It installs
+Orca orchestration for the selected engines and verifies the linked skills.
+Keep backups local. If needed, use the manifest to restore original links and
+reconcile settings with subsequent edits. It never modifies hook trust.
+The ordinary doctor runs offline. Live checks require the local Orca runtime.
 
 ## Replace an original installation
 

@@ -28,9 +28,10 @@ candidate complies, using the quality profiles' shared scenario and measure
 guidance; a fact they cannot establish stays indeterminate rather than assumed.
 
 Seats R1–R4 use the worker profiles the resolved configuration assigns them
-([ORCA.md](ORCA.md#configuration)); the bundled defaults give two Claude seats
-and two Codex seats, and local or operator configuration may assign any
-supported engine profile (such as `antigravity`).
+([ORCA.md](ORCA.md#configuration)). Start each seat in a fresh session, including R3
+and R4. Defaults in seat order are Grok, Copilot, Claude Opus and Antigravity.
+A pairing partner or candidate author cannot count as an independent reviewer.
+Keep the same evidence and criteria available to all four reviewers.
 
 | Round | R1 | R2 | R3 | R4 |
 | --- | --- | --- | --- | --- |

@@ -3,6 +3,7 @@
 // temporary directory of disposable Git repositories, so the files can run
 // concurrently; this checkout's project files and workflow records stay unchanged.
 
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -23,7 +24,7 @@ import {
 } from '../test-support/bind.mjs';
 
 test('inspect discovers quality selection, extensions and scoped guidance in a fresh repository', () => {
-  const dir = repository('fresh', qualityFixture);
+  const dir = repository('fresh', { ...qualityFixture, 'PLAN-GUIDANCE.md': 'scope', 'src/PLAN-GUIDANCE.md': 'local' });
   const { status, json, stderr } = run('inspect', '--repo', dir);
   assert.equal(status, 0, stderr);
   assert.equal(json.checkout, dir);
@@ -41,6 +42,8 @@ test('inspect discovers quality selection, extensions and scoped guidance in a f
     ['profile:acme/reference', false, 'profile:acme/defaults requires'],
   ]);
   const byPath = Object.fromEntries(json.candidates.map((c) => [c.path, c.category]));
+  assert.equal(byPath['PLAN-GUIDANCE.md'], 'guidance');
+  assert.equal(byPath['src/PLAN-GUIDANCE.md'], 'guidance');
   assert.equal(byPath['AGENTS.md'], 'instructions');
   assert.equal(byPath['src/deep/AGENTS.md'], 'instructions');
   assert.equal(byPath['docs/qualities/README.md'], 'guidance');
@@ -267,10 +270,14 @@ test('a denied directory names its own path in discovery errors and an unknown w
     };
     syncBuiltinESMExports();`,
   );
-  const unknown = spawnSync(process.execPath, ['--import', observer, cli, 'inspect', '--repo', dir], {
-    encoding: 'utf8',
-    env: GIT_ENV,
-  });
+  const unknown = spawnSync(
+    process.execPath,
+    ['--import', pathToFileURL(observer).href, cli, 'inspect', '--repo', dir],
+    {
+      encoding: 'utf8',
+      env: GIT_ENV,
+    },
+  );
   assert.equal(unknown.status, 1, unknown.stderr);
   const json = JSON.parse(unknown.stdout);
   assert.deepEqual(json.discovery, {

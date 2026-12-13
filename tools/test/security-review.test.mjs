@@ -356,7 +356,8 @@ test('the real process runner bounds time and output and reports how a scan ende
   assert.ok(flood.stdout.length <= 1 << 16, 'retained output stays within the limit');
 
   const killed = await node('process.kill(process.pid, "SIGTERM"); setTimeout(() => {}, 60000);');
-  assert.equal(killed.signal, 'SIGTERM');
+  if (process.platform === 'win32') assert.ok(killed.status !== 0, 'Windows reports nonzero termination status');
+  else assert.equal(killed.signal, 'SIGTERM');
   assert.ok(!killed.timedOut);
 
   const missing = await runProcess(path.join(scratch, 'no-such-npm'), [], {

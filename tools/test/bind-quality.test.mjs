@@ -4,11 +4,12 @@
 // temporary directory of disposable Git repositories, so the files can run
 // concurrently; this checkout's project files and workflow records stay unchanged.
 
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test } from '../test-support/links.mjs';
 import { establishLocalStorage, qualitySelection } from '../lib/bind.mjs';
 import { cli, scratch, GIT_ENV, git, run, repository, write, qualityFixture } from '../test-support/bind.mjs';
 
@@ -558,10 +559,14 @@ test('profile lookup contains expected errors only and quality-only diagnostics 
       return native(file, ...args);
     };`,
   );
-  const result = spawnSync(process.execPath, ['--import', observer, cli, 'inspect', '--repo', dir], {
-    encoding: 'utf8',
-    env: GIT_ENV,
-  });
+  const result = spawnSync(
+    process.execPath,
+    ['--import', pathToFileURL(observer).href, cli, 'inspect', '--repo', dir],
+    {
+      encoding: 'utf8',
+      env: GIT_ENV,
+    },
+  );
   assert.equal(result.status, 0, result.stderr);
   const json = JSON.parse(result.stdout);
   assert.equal(json.discovery.complete, true);

@@ -49,7 +49,7 @@ target's quality profiles), each naming an agent (engine), model and optional
 effort, plus **assignments** of each role and review seat to a profile name. Several
 profiles may use one engine with different models or efforts, and every role
 and seat chooses its profile independently. The roles
-are `responsible-party`, `adjudicator-1`, `adjudicator-2` and `investigator`;
+are `planner`, `planning-peer`, `implementation-peer`, `responsible-party`, `adjudicator-1`, `adjudicator-2` and `investigator`;
 the seats are `R1`–`R4`.
 
 Layers, lowest precedence first:
@@ -187,23 +187,11 @@ launches its companion as its own helper in the same Run and the RP's
 worktree, through the live guide's worker-launched helper procedure. The
 companion's questions, escalations and `worker_done` reach the host.
 
-- **Settings.** The host runs on its resolved `responsible-party` profile. The
-  companion has no configuration role, and none is added; the resolver rejects
-  unknown roles. The PC resolves the companion's engine, model and effort from
-  the host's resolved profile by following
-  [peer-review's companion selection rules](../skills/peer-review/SKILL.md#establish-the-review):
-  explicit operator choices per field, then compatible `peer-companions` user
-  participant defaults when available for the host engine, then the
-  Claude/Codex engine fallback (with other unmapped host engines such as
-  Antigravity asking the operator), and then deriving any still-unsupplied
-  model and effort for the selected engine. If any required setting remains
-  unresolved or incompatible, the PC asks the operator before dispatching the
-  RP. When an unmapped host engine has no companion engine choice yet, that
-  valid engine choice is the sole dependency for local brief finalization
-  across any blocked draft, `state.md` and the closing reply (with unsupplied
-  model and effort derived once the engine is chosen); reserve live runtime
-  compatibility and Run checks for eventual dispatch rather than blocking local
-  finalization on them.
+- **Settings.** The host runs on its resolved `responsible-party` profile. Resolve
+  `implementation-peer` under the same layers. Apply explicit operator choices
+  and [companion selection](../skills/peer-review/SKILL.md#establish-the-review).
+  Record both profiles in the pairing brief. Verify the runtime catalog and
+  actual receipt before relying on either participant.
 - **Task.** The RP task also names the pairing entry, apart from the execution
   release, with its scope; the companion's requested settings and their source;
   and the pair record and scratch paths ([RECORDS.md](RECORDS.md#layout)).

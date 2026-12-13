@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join, posix } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 
 /** The supported scope: packages, advisories and signing keys from the public npm registry. */
 export const publicRegistry = 'https://registry.npmjs.org/';
@@ -55,6 +55,11 @@ function scopeArgs(lock) {
  * @param {{cwd: string, timeoutMs?: number, maxOutputBytes?: number}} options
  */
 export function runProcess(command, args, { cwd, timeoutMs = 120000, maxOutputBytes = 8 * 1024 * 1024 }) {
+  // Windows cannot spawn npm.cmd directly. Invoke the bundled Node CLI without a shell.
+  if (process.platform === 'win32' && command === 'npm') {
+    args = [join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...args];
+    command = process.execPath;
+  }
   return new Promise((resolve) => {
     const chunks = { stdout: [], stderr: [] };
     let retained = 0;

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fs.realpathSync.native(fileURLToPath(new URL('../..', import.meta.url)));
 const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'peer security cli é-')));
@@ -61,7 +61,24 @@ function cli(args = [], extraEnv = {}) {
   const env = { ...process.env, PATH: `${fakeNpm()}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp };
   Object.assign(env, { FAKE_NPM_SOURCE: root }, extraEnv);
   delete env.NODE_TEST_CONTEXT;
-  const result = spawnSync(process.execPath, [path.join(root, 'tools/security-review.mjs'), ...args], {
+  // Windows launches npm's JavaScript entry point directly. Keep the fake offline there too.
+  const preloads = [];
+  if (process.platform === 'win32') {
+    const stub = path.join(tmp, 'npm-fixture.mjs');
+    fs.writeFileSync(
+      stub,
+      `import child from 'node:child_process';
+      import {syncBuiltinESMExports} from 'node:module';
+      const spawn=child.spawn;
+      child.spawn=(exe,args,opts)=>{
+        if(exe===process.execPath && args[0].endsWith('npm-cli.js'))return spawn(exe,[${JSON.stringify(path.join(fakeNpm(), 'fake-npm.mjs'))},...args.slice(1)],opts);
+        throw new Error('unexpected fixture command');
+      };
+      syncBuiltinESMExports();`,
+    );
+    preloads.push('--import', pathToFileURL(stub).href);
+  }
+  const result = spawnSync(process.execPath, [...preloads, path.join(root, 'tools/security-review.mjs'), ...args], {
     cwd: root,
     env,
     encoding: 'utf8',

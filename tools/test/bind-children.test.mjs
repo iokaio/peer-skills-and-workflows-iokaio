@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test } from '../test-support/links.mjs';
 import { compareManifests, sourceIdentity, sourceManifest } from '../lib/bind.mjs';
 import { scratch, GIT_ENV, git, run, repository, write, treeState } from '../test-support/bind.mjs';
 
@@ -162,6 +162,7 @@ test('uninitialized and inaccessible children fail incompletely, including direc
   assert.deepEqual(treeState(dir), before, 'CHECK does not initialize or stage the child');
   git(dir, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init');
   assert.equal(run('sources', '--repo', dir, ...paths).status, 0);
+  if (process.platform === 'win32') fs.unlinkSync(path.join(child, '.git'));
   write(child, { '.git': 'gitdir: /nonexistent/agent-workflow-child\n' });
   const invalid = run('sources', '--repo', dir, ...paths);
   assert.equal(invalid.status, 1);

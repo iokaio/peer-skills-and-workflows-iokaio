@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { archiveReleaseUrl } from '../lib/plugin-archive-format.mjs';
 import { buildPluginArchiveBytes, updateArchiveCatalogs } from '../lib/plugin-archive.mjs';
 import { generatePluginPayload, PAYLOAD_PARTS } from '../lib/plugin-payload.mjs';
@@ -513,7 +513,7 @@ test('checkReleaseState handles present, absent, lookup-failed, matching-tag rec
   assert.match(conflicting.errors[0], new RegExp(`points to ${otherSha}.*expected.*${expectedSha}`));
 });
 
-test('production gh adapter handles full-size binary fallback, over-limit refusal, and rejects process errors or signals before 404 classification', (t) => {
+test('production gh adapter handles full-size binary fallback, over-limit refusal, and rejects process errors or signals before 404 classification', async (t) => {
   const dir = makeFixture('prod-gh-adapter');
   const built = buildPluginArchiveBytes(dir);
   assert.ok(built.bytes.length > 1024 * 1024, 'retained fixture ZIP exceeds Node spawnSync default 1 MiB maxBuffer');
@@ -558,8 +558,24 @@ process.exit(2);
 `,
   );
 
+  const cliArgs = [];
   if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(binDir, 'gh.cmd'), `@echo off\r\n"${process.execPath}" "${fakeScript}" %*\r\n`);
+    // spawnSync('gh') cannot select a .cmd shim. Redirect only gh in both
+    // processes, keeping real binary pipes, status and buffer limits.
+    const shim = path.join(binDir, 'gh-preload.mjs');
+    fs.writeFileSync(
+      shim,
+      `import child from 'node:child_process';
+      import { syncBuiltinESMExports } from 'node:module';
+      const run=child.spawnSync;
+      child.spawnSync=(file,args,options)=>file==='gh' ? run(process.execPath,[${JSON.stringify(fakeScript)},...args],options) : run(file,args,options);
+      syncBuiltinESMExports();
+      export function restore(){child.spawnSync=run;syncBuiltinESMExports()}`,
+    );
+    const url = pathToFileURL(shim).href;
+    const { restore } = await import(url);
+    t.after(restore);
+    cliArgs.push('--import', url);
   } else {
     const ghShim = path.join(binDir, 'gh');
     fs.writeFileSync(ghShim, `#!/bin/sh\nexec "${process.execPath}" "${fakeScript}" "$@"\n`);
@@ -672,7 +688,14 @@ process.exit(2);
     const ghOutputFile = path.join(scratch, 'github-output.txt');
     const cliState = spawnSync(
       process.execPath,
-      [path.join(dir, 'tools', 'check-release-state.mjs'), '--sha', expectedSha, '--github-output', ghOutputFile],
+      [
+        ...cliArgs,
+        path.join(dir, 'tools', 'check-release-state.mjs'),
+        '--sha',
+        expectedSha,
+        '--github-output',
+        ghOutputFile,
+      ],
       { encoding: 'utf8' },
     );
     assert.equal(cliState.status, 0, cliState.stderr);

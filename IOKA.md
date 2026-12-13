@@ -1,11 +1,33 @@
 # iokaio projects
 
-This fork is for personal use exclusively on iokaio projects. Its customizations
-are specific to those projects and are not intended for distribution or upstream
-pull requests. Push changes to `iokaio/peer-skills-and-workflows`.
+Personal use exclusively on iokaio projects. Preserve the original license.
+Push only to `iokaio/peer-skills-and-workflows-private`. The public fork and
+upstream are read-only references. Do not publish releases or open upstream PRs.
 
-Pushing to `main` runs verification without publishing a release.
+Use [Orca ADE setup](docs/orca-ade.md) and [installation](INSTALL.md). Changes
+to global links apply to all projects using these profiles. Review hook trust
+personally. Project instructions govern implementation and acceptance. Read
+applicable `PLAN-GUIDANCE.md` before [planning](skills/peer-plan/SKILL.md).
+Use the project's existing evidence and handoff locations.
 
-For agent setup, follow [INSTALL.md](INSTALL.md) and the
-[Orca ADE instructions](docs/orca-ade.md). Use a persistent iokaio clone.
-Replace confirmed Corrabora installations before starting new peer work.
+## Worker defaults
+
+| Role | Engine and model | Effort |
+| --- | --- | --- |
+| Planning | Codex Astra 6.3 | High |
+| Planning peer | Claude Fable 5.2 | High |
+| Implementation | Codex Sol 6.2 | Medium |
+| Implementation peer | Antigravity Gemini 4 Neon | Medium |
+| R1 | Grok 4.7 | High |
+| R2 | Copilot Sonnet 5.5 | High |
+| R3 | Fresh Claude Opus 5.5 | High |
+| R4 | Fresh Antigravity Gemini 4 Neon | High |
+| Both independent adjudicators | Codex Astra 6.3 | Max |
+| Investigation | Codex Sol 6.2 | High |
+
+[Defaults](defaults.yaml) use Max for the highest independent reasoning setting.
+Ultra enables automatic delegation. Persistent changes task duration. Keep
+adjudicators independent. Honor explicit choices and the [configuration
+layers](workflow/ORCA.md#configuration). Check live engine, model and effort
+support and record what actually ran. Stop on mismatch. Never silently substitute.
+A companion's work earns no independent review credit.

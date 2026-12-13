@@ -9,7 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const json = (relative) => JSON.parse(fs.readFileSync(path.join(packageRoot, relative), 'utf8'));
@@ -49,7 +49,7 @@ test('runtime dependencies are declared and locked only under tools/vendor', () 
 test('offline vendor verification detects payload, version, membership and provenance drift', async (t) => {
   const verifier = path.join(packageRoot, 'tools/lib/vendor.mjs');
   assert.ok(fs.existsSync(verifier), 'the package needs an offline vendor verifier');
-  const { checkVendor } = await import(verifier);
+  const { checkVendor } = await import(pathToFileURL(verifier).href);
   const errors = [];
   const out = {
     info() {},

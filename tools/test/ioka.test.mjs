@@ -36,11 +36,56 @@ function fixture(t) {
   for (const skill of PACKAGE_SKILLS) write(path.join(old, 'skills', skill, 'SKILL.md'), 'original');
   write(path.join(old, 'docs', 'guidance', 'codex-session-instructions.txt'), 'old sample');
   const readOrigin = (root) =>
-    root === sourceRoot ? 'https://github.com/iokaio/peer-skills-and-workflows.git' : cloneOrigin(root);
+    root === sourceRoot ? 'https://github.com/iokaio/peer-skills-and-workflows-private.git' : cloneOrigin(root);
   const run = (...args) => runIoka(args, { host, out, readOrigin });
   const installOld = () => assert.equal(runInstall(['link'], { host, out, sourceRoot: old }), 0, log.join('\n'));
-  return { home, old, shared, claude, settings, receipt, hooks, run, log, installOld };
+  const setup = (call, ...args) => runIoka(['setup-orca', ...args], { host, out, readOrigin, call });
+  return { home, old, shared, claude, settings, receipt, hooks, run, log, installOld, setup };
 }
+
+test('Orca setup fails closed, previews, backs up the previous installation and migrates', (t) => {
+  const { old, shared, claude, settings, home, setup, installOld } = fixture(t);
+  installOld();
+  const agents = ['codex', 'claude', 'antigravity', 'copilot', 'grok'].map((id) => ({ id }));
+  const ids = [
+    'gpt-6.3-astra',
+    'gpt-6.2-sol',
+    'claude-fable-5-2',
+    'gemini-4-neon',
+    'grok-4.7',
+    'claude-sonnet-5.5',
+    'claude-opus-5-5',
+  ];
+  const models = ids.map((id) => ({ id, efforts: ['high', 'medium', 'max'].map((value) => ({ value })) }));
+  let writes = 0;
+  const call = (...args) => {
+    if (args[1] === 'installed') return { agents };
+    if (args[1] === 'models') return { models };
+    if (args.includes('--dry-run'))
+      return { plan: { skills: [{ name: 'orchestration', ops: [{ kind: 'write', path: shared }] }] } };
+    writes++;
+    for (const dir of [shared, claude]) write(path.join(dir, 'orchestration', 'SKILL.md'), 'installed');
+    return { executed: true };
+  };
+  const first = models.shift();
+  assert.throws(() => setup(call), /unavailable model/);
+  models.push(first);
+  const max = first.efforts.pop();
+  assert.throws(() => setup(call), /unsupported effort/);
+  first.efforts.push(max);
+  assert.equal(setup(call, '--preview'), 0);
+  assert.equal(writes, 0);
+  const base = path.join(home, '.agents', '.iokaio-backups');
+  assert.equal(fs.existsSync(base), false);
+  const before = fs.readFileSync(settings, 'utf8');
+  assert.equal(setup(call), 0);
+  assert.equal(writes, 1);
+  const backup = path.join(base, fs.readdirSync(base)[0]);
+  const manifest = JSON.parse(fs.readFileSync(path.join(backup, 'manifest.json')));
+  assert.equal(fs.readFileSync(path.join(backup, manifest.files[settings]), 'utf8'), before);
+  assert.equal(manifest.links[path.join(shared, 'peer-plan')], path.join(old, 'skills', 'peer-plan'));
+  assert.equal(fs.realpathSync.native(path.join(shared, 'peer-plan')), path.join(sourceRoot, 'skills', 'peer-plan'));
+});
 
 test('Orca host migration switches both skill directories and three hook scopes while preserving settings', (t) => {
   const { old, shared, claude, settings, receipt, hooks, run, log, installOld } = fixture(t);

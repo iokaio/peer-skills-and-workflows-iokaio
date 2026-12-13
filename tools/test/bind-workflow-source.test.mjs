@@ -4,12 +4,13 @@
 // temporary directory of disposable Git repositories, so the files can run
 // concurrently; this checkout's project files and workflow records stay unchanged.
 
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test } from '../test-support/links.mjs';
 import {
   compareManifests,
   establishLocalStorage,
@@ -57,7 +58,7 @@ test('workflow source digests order by code unit, cover Git-visible files in a c
     .join('');
   assert.equal(identity.digest, `sha256:${crypto.createHash('sha256').update(expectedLines).digest('hex')}`);
   assert.equal(identity.digestScope, 'all-files');
-  const script = `import('${path.join(packageRoot, 'tools', 'lib', 'bind.mjs').replaceAll('\\', '\\\\')}').then((m) => console.log(m.workflowSourceIdentity(process.argv[1]).digest))`;
+  const script = `import(${JSON.stringify(new URL('../lib/bind.mjs', import.meta.url).href)}).then((m) => console.log(m.workflowSourceIdentity(process.argv[1]).digest))`;
   const digests = ['C', 'sv_SE.UTF-8', 'de_DE.UTF-8'].map((locale) => {
     const result = spawnSync(process.execPath, ['-e', script, copy], {
       encoding: 'utf8',
@@ -417,7 +418,7 @@ test('Git path-format capability is validated before checkout identity; unrelate
     const dir = ${JSON.stringify(dir)};
     const valid = checkoutFacts(dir);
     assert.equal(valid.checkout, dir);
-    assert.equal(excludeFile(dir), valid.commonDir + '/info/exclude');
+    assert.equal(excludeFile(dir), valid.commonDir + ${JSON.stringify(path.join(path.sep, 'info', 'exclude'))});
     assert.throws(() => checkoutFacts(${JSON.stringify(plain)}), /is not inside a Git working tree \\(git rev-parse failed: fatal: not a git repository/);
     assert.throws(() => checkoutFacts(valid.gitDir), /is not inside a Git working tree \\(git rev-parse failed: fatal: this operation must be run in a work tree/);
     const unsupported = /^the workflow tools require Git 2\\.31 or later: git version .+ does not support 'rev-parse --path-format=absolute' \\(/;
@@ -446,10 +447,14 @@ test('Git path-format capability is validated before checkout identity; unrelate
     };
     syncBuiltinESMExports();`,
   );
-  const cliResult = spawnSync(process.execPath, ['--import', observer, cli, 'inspect', '--repo', dir], {
-    encoding: 'utf8',
-    env: GIT_ENV,
-  });
+  const cliResult = spawnSync(
+    process.execPath,
+    ['--import', pathToFileURL(observer).href, cli, 'inspect', '--repo', dir],
+    {
+      encoding: 'utf8',
+      env: GIT_ENV,
+    },
+  );
   assert.equal(cliResult.status, 1);
   assert.equal(cliResult.stdout, '');
   assert.match(

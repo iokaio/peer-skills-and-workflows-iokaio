@@ -35,7 +35,20 @@ test('shared defaults assign every role and seat to a complete profile', () => {
     assert.equal(json.assignments[key].assignedBy, 'shared');
     for (const field of ['agent', 'model', 'effort']) assert.ok(json.assignments[key][field]);
   }
-  assert.deepEqual(new Set(Object.values(json.assignments).map((a) => a.agent)), new Set(['claude', 'codex']));
+  const choices = Object.fromEntries(Object.entries(json.assignments).map(([role, a]) => [role, [a.agent, a.effort]]));
+  assert.deepEqual(choices, {
+    planner: ['codex', 'high'],
+    'planning-peer': ['claude', 'high'],
+    'responsible-party': ['codex', 'medium'],
+    'implementation-peer': ['antigravity', 'medium'],
+    investigator: ['codex', 'high'],
+    'adjudicator-1': ['codex', 'max'],
+    'adjudicator-2': ['codex', 'max'],
+    R1: ['grok', 'high'],
+    R2: ['copilot', 'high'],
+    R3: ['claude', 'high'],
+    R4: ['antigravity', 'high'],
+  });
 });
 
 test('precedence: shared < repository < plan < phase < operator', () => {
@@ -457,7 +470,10 @@ test('a supplied phase, even an empty one, needs a plan and selects exactly that
 test('unknown assignment keys name the known roles and seats', () => {
   const operator = resolve(['--repo', checkout('unknown-assign'), '--assign', 'R5=fable-high']);
   assert.equal(operator.status, 1);
-  assert.match(operator.stderr, /unknown role or seat 'R5' \(roles: responsible-party, .*; seats: R1, R2, R3, R4\)/);
+  assert.match(
+    operator.stderr,
+    /unknown role or seat 'R5' \(roles: planner, planning-peer, implementation-peer, responsible-party, .*; seats: R1, R2, R3, R4\)/,
+  );
   const misplaced = resolve([
     '--repo',
     checkout('misplaced-seat', { '.peer-skills-and-workflows/config.yaml': 'roles:\n  R1: fable-high\n' }),

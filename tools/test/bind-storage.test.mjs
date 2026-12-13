@@ -4,11 +4,12 @@
 // temporary directory of disposable Git repositories, so the files can run
 // concurrently; this checkout's project files and workflow records stay unchanged.
 
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test } from '../test-support/links.mjs';
 import {
   checkoutFacts,
   establishLocalStorage,
@@ -386,10 +387,14 @@ test('inspect refuses an occupied link before any binding child read and retains
       };
     }`,
   );
-  const result = spawnSync(process.execPath, ['--import', observer, cli, 'inspect', '--repo', dir], {
-    encoding: 'utf8',
-    env: GIT_ENV,
-  });
+  const result = spawnSync(
+    process.execPath,
+    ['--import', pathToFileURL(observer).href, cli, 'inspect', '--repo', dir],
+    {
+      encoding: 'utf8',
+      env: GIT_ENV,
+    },
+  );
   assert.equal(result.status, 0, result.stderr);
   const inspected = JSON.parse(result.stdout);
   assert.equal(fs.existsSync(trace), false, 'no binding child was read, probed, or resolved through stat');
@@ -436,7 +441,10 @@ for (const occupant of ['directory', 'file', 'link', 'other', 'unreadable', 'mkd
       collided = true;
       if (occupant === 'directory' || occupant === 'unreadable') mkdir(local);
       if (occupant === 'file') fs.writeFileSync(local, 'keep occupant');
-      if (occupant === 'link') fs.symlinkSync('README.md', local);
+      if (occupant === 'link') {
+        if (process.platform === 'win32') fs.symlinkSync(dir, local, 'junction');
+        else fs.symlinkSync('README.md', local);
+      }
       throw Object.assign(new Error('injected creation collision'), {
         code: occupant === 'mkdir-denied' ? 'EACCES' : 'EEXIST',
       });
@@ -657,10 +665,14 @@ test('unknown local rule alone does not fail complete discovery', () => {
       return native(file, ...args);
     };`,
   );
-  const result = spawnSync(process.execPath, ['--import', observer, cli, 'inspect', '--repo', dir], {
-    encoding: 'utf8',
-    env: GIT_ENV,
-  });
+  const result = spawnSync(
+    process.execPath,
+    ['--import', pathToFileURL(observer).href, cli, 'inspect', '--repo', dir],
+    {
+      encoding: 'utf8',
+      env: GIT_ENV,
+    },
+  );
   assert.equal(result.status, 0, result.stderr);
   const json = JSON.parse(result.stdout);
   assert.equal(json.localStorage.rulePresent, null);

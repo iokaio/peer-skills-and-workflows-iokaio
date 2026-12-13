@@ -9,7 +9,15 @@ import fs from 'node:fs';
 import { quoteShowingSpaces, revealTextSpaces } from './text-spaces.mjs';
 import { decodeUtf8, parseYaml, YamlError } from './yaml.mjs';
 
-export const ROLES = ['responsible-party', 'adjudicator-1', 'adjudicator-2', 'investigator'];
+export const ROLES = [
+  'planner',
+  'planning-peer',
+  'implementation-peer',
+  'responsible-party',
+  'adjudicator-1',
+  'adjudicator-2',
+  'investigator',
+];
 export const SEATS = ['R1', 'R2', 'R3', 'R4'];
 const REQUIRED_PROFILE_FIELDS = ['agent', 'model'];
 const OPTIONAL_PROFILE_FIELDS = ['effort'];

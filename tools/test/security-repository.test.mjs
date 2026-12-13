@@ -92,7 +92,11 @@ test('a failed integrity check fails the review without hiding either graph verd
   for (const part of [...PAYLOAD_PARTS, 'package-lock.json', 'tools/lib/plugin-payload.mjs']) {
     fs.cpSync(path.join(root, part), path.join(sourceRoot, part), { recursive: true });
   }
-  fs.symlinkSync(path.join(root, 'node_modules'), path.join(sourceRoot, 'node_modules'), 'dir');
+  fs.symlinkSync(
+    path.join(root, 'node_modules'),
+    path.join(sourceRoot, 'node_modules'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
   generatePluginPayload(sourceRoot);
   fs.appendFileSync(path.join(sourceRoot, PAYLOAD_DIRECTORY, 'skills/peer-review/SKILL.md'), ' ');
   const errors = [];
@@ -161,7 +165,11 @@ test('an unexpected error in one graph review is reported without discarding the
   for (const part of [...PAYLOAD_PARTS, 'package-lock.json']) {
     fs.cpSync(path.join(root, part), path.join(sourceRoot, part), { recursive: true });
   }
-  fs.symlinkSync(path.join(root, 'node_modules'), path.join(sourceRoot, 'node_modules'), 'dir');
+  fs.symlinkSync(
+    path.join(root, 'node_modules'),
+    path.join(sourceRoot, 'node_modules'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
   fs.rmSync(path.join(sourceRoot, 'tools/vendor/package-lock.json'));
   const result = await reviewRepository({
     sourceRoot,
