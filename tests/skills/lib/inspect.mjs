@@ -1093,18 +1093,19 @@ export function pathToken(raw) {
   const anchor = token.indexOf('#');
   if (anchor >= 0) token = token.slice(0, anchor);
   token = token.replace(/\\/g, '/');
-  if (!token || token.includes('://') || !/^[A-Za-z0-9._~\-/%]+$/.test(token)) return null;
+  const local = process.platform === 'win32' ? token.replace(/^[A-Za-z]:(?=\/|%5c)/i, '') : token;
+  if (!token || token.includes('://') || !/^[A-Za-z0-9._~\-/%]+$/.test(local)) return null;
   try {
     token = decodeURIComponent(token);
   } catch {
     /* keep it as written */
   }
   if (token.includes('://') || /[\x00-\x1f\x7f]/.test(token)) return null;
-  const last = token.slice(token.lastIndexOf('/') + 1);
+  const last = token.slice(Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\')) + 1);
   // The raw-token guard above remains conservative; decoded Markdown destinations
   // may contain legitimate filename characters that prose tokens cannot.
   if (!/^[^\s./\\][^/\\]*\.[A-Za-z0-9]+$/u.test(last)) return null;
-  return token.includes('/') || PATH_EXTENSIONS.test(last) ? token : null;
+  return token.includes('/') || token.includes('\\') || PATH_EXTENSIONS.test(last) ? token : null;
 }
 
 /** The path-like tokens of a stretch of text, in order, with the offset each starts at. */

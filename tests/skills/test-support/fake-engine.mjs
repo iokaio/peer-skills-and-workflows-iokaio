@@ -235,7 +235,11 @@ for (const name of directive.readSkills ?? []) {
 // (or error/truncated output), Codex with the command's output.
 for (const entry of directive.readFiles ?? []) {
   const spec = typeof entry === 'string' ? { path: entry } : entry;
-  const file = path.isAbsolute(spec.path) ? spec.path : `${cwd}/${spec.path}`;
+  let file = path.isAbsolute(spec.path) ? spec.path : `${cwd}/${spec.path}`;
+  if (spec.resolveSkill) {
+    const root = fs.realpathSync.native(path.join(cwd, scope, 'skills', spec.resolveSkill));
+    file = path.resolve(root, spec.path);
+  }
   const exists = fs.existsSync(file);
   const text = exists ? readFile(file) : '';
   const shown = spec.limit === undefined ? text : text.slice(0, spec.limit);

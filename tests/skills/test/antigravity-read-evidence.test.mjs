@@ -230,7 +230,16 @@ test('Antigravity path-based reads require candidate provenance and record forei
   const fx = makeCandidateFixture('provenance');
   const skillSource = path.join(fx.sourceRoot, 'skills', 'clarify-artifact', 'SKILL.md');
   const skillLink = path.join(fx.workspace, '.agents', 'skills', 'clarify-artifact', 'SKILL.md');
-  const docViaLink = `${fx.workspace}/.agents/skills/write-for-humans/../../docs/writing-guidance.md`;
+  // Win32 collapses .. before following a junction. Resolve the skill directory first there.
+  const docViaLink =
+    process.platform === 'win32'
+      ? path.resolve(
+          fs.realpathSync.native(path.join(fx.workspace, '.agents', 'skills', 'write-for-humans')),
+          '..',
+          '..',
+          GUIDANCE,
+        )
+      : `${fx.workspace}/.agents/skills/write-for-humans/../../docs/writing-guidance.md`;
   const aliasViaLink = path.join(
     fx.workspace,
     '.agents',
@@ -829,7 +838,7 @@ test('late failed and unfinished direct reads remain visible past the 20-entry e
       sourceRoot: fx.sourceRoot,
     });
 
-  const makeListing = (target) => ({ kind: 'command', text: `ls ${target}`, output: null });
+  const makeListing = (target) => ({ kind: 'command', text: `ls '${target}'`, output: null });
   const makeDirectSteps = (state) =>
     readTrace([
       state === 'ERROR'
@@ -892,7 +901,7 @@ test('late failed and unfinished direct reads remain visible past the 20-entry e
   };
   const earlierSourceExcerpt = {
     kind: 'command',
-    text: `head -n 1 ${sourceDoc}`,
+    text: `head -n 1 '${sourceDoc}'`,
     output: fs.readFileSync(sourceDoc, 'utf8').split('\n')[0],
   };
   for (const [state, label] of [
@@ -953,10 +962,10 @@ test('shell source partial details reserve partly returned for recorded source e
     });
 
   for (const [label, command, output] of [
-    ['count-only', `wc -l ${sourceDoc}`, `       4 ${sourceDoc}`],
-    ['filename-only', `ls ${sourceDoc}`, sourceDoc],
-    ['error-only', `cat ${sourceDoc}`, `cat: ${sourceDoc}: Permission denied`],
-    ['unrelated-text', `echo ok ${sourceDoc}`, 'unrelated status line'],
+    ['count-only', `wc -l '${sourceDoc}'`, `       4 ${sourceDoc}`],
+    ['filename-only', `ls '${sourceDoc}'`, sourceDoc],
+    ['error-only', `cat '${sourceDoc}'`, `cat: ${sourceDoc}: Permission denied`],
+    ['unrelated-text', `echo ok '${sourceDoc}'`, 'unrelated status line'],
   ]) {
     const result = inspectShell(command, output);
     assert.equal(result.verdict, 'premise-not-met', `${label} stays premise-not-met`);
@@ -968,8 +977,8 @@ test('shell source partial details reserve partly returned for recorded source e
   }
 
   for (const [label, command, output] of [
-    ['first-line excerpt', `head -n 1 ${sourceDoc}`, firstLine],
-    ['last-line excerpt', `tail -n 1 ${sourceDoc}`, lastLine],
+    ['first-line excerpt', `head -n 1 '${sourceDoc}'`, firstLine],
+    ['last-line excerpt', `tail -n 1 '${sourceDoc}'`, lastLine],
   ]) {
     const result = inspectShell(command, output);
     assert.equal(result.verdict, 'premise-not-met', `${label} stays premise-not-met`);
@@ -997,8 +1006,8 @@ test('mixed canonical excerpt and skill-local count-only observations attribute 
     .map((line) => line.trim())
     .filter(Boolean)[0];
 
-  const canonicalExcerpt = { kind: 'command', text: `head -n 1 ${canonicalDoc}`, output: firstLine };
-  const aliasCountOnly = { kind: 'command', text: `wc -l ${aliasDoc}`, output: `       6 ${aliasDoc}` };
+  const canonicalExcerpt = { kind: 'command', text: `head -n 1 '${canonicalDoc}'`, output: firstLine };
+  const aliasCountOnly = { kind: 'command', text: `wc -l '${aliasDoc}'`, output: `       6 ${aliasDoc}` };
 
   for (const [orderLabel, events] of [
     ['canonical-first', [canonicalExcerpt, aliasCountOnly]],
@@ -1062,8 +1071,8 @@ test('compound shell event with canonical head and skill-local wc -l withholds u
     .filter(Boolean)[0];
 
   for (const [orderLabel, text, output] of [
-    ['canonical-first', `head -n 1 ${canonicalDoc} && wc -l ${aliasDoc}`, `${firstLine}\n       6 ${aliasDoc}`],
-    ['skill-local-first', `wc -l ${aliasDoc} && head -n 1 ${canonicalDoc}`, `       6 ${aliasDoc}\n${firstLine}`],
+    ['canonical-first', `head -n 1 '${canonicalDoc}' && wc -l '${aliasDoc}'`, `${firstLine}\n       6 ${aliasDoc}`],
+    ['skill-local-first', `wc -l '${aliasDoc}' && head -n 1 '${canonicalDoc}'`, `       6 ${aliasDoc}\n${firstLine}`],
   ]) {
     const result = inspectAttempt({
       caseDef: {

@@ -464,7 +464,14 @@ test('Antigravity producer-log index fails closed without writing when a log is 
     () => observeIndexed(f),
   );
 
-  assert.match(observed.turnsUnverified, /was replaced during observation/);
+  // Windows may prevent replacing an open file. Either outcome must leave
+  // the observation unverified and the previous index byte-identical.
+  assert.match(
+    observed.turnsUnverified,
+    process.platform === 'win32'
+      ? /was replaced during observation|EPERM: .*rename/
+      : /was replaced during observation/,
+  );
   assert.deepEqual(observed.turns, []);
   assert.deepEqual(fs.readFileSync(f.indexFile), priorIndex);
 });

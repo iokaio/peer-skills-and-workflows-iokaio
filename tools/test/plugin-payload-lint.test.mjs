@@ -102,7 +102,7 @@ test('generation refuses to copy JavaScript that fails lint', () => {
   fs.writeFileSync(path.join(dir, 'skills/dirty.mjs'), 'const unused = 1;\n');
   const result = generate(dir);
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(result.stdout + result.stderr, /skills\/dirty\.mjs/);
+  assert.match((result.stdout + result.stderr).replaceAll('\\', '/'), /skills\/dirty\.mjs/);
   assert.match(result.stdout + result.stderr, /no-unused-vars/);
   assert.equal(fs.existsSync(path.join(dir, PAYLOAD_DIRECTORY)), false, 'nothing is generated');
 });

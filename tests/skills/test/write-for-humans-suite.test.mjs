@@ -630,7 +630,11 @@ test('the fake engine exercises both checks end to end on both engines, and insp
       id: 'via-link',
       directive: {
         readSkills: ['write-for-humans'],
-        readFiles: ['.claude/skills/write-for-humans/../../docs/writing-guidance.md'],
+        readFiles: [
+          process.platform === 'win32'
+            ? { resolveSkill: 'write-for-humans', path: '../../docs/writing-guidance.md' }
+            : '.claude/skills/write-for-humans/../../docs/writing-guidance.md',
+        ],
         writes: [{ path: 'docs/out.md', text: 'out\n' }],
         reply: 'Saved docs/out.md.',
       },

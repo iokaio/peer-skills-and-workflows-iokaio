@@ -58,13 +58,19 @@ function fakeNpm() {
 function cli(args = [], extraEnv = {}) {
   const tmp = path.join(scratch, `tmp-${Math.random().toString(36).slice(2)}`);
   fs.mkdirSync(tmp);
-  const env = { ...process.env, PATH: `${fakeNpm()}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp };
+  const env = {
+    ...process.env,
+    PATH: `${fakeNpm()}${path.delimiter}${process.env.PATH}`,
+    TMPDIR: tmp,
+    TEMP: tmp,
+    TMP: tmp,
+  };
   Object.assign(env, { FAKE_NPM_SOURCE: root }, extraEnv);
   delete env.NODE_TEST_CONTEXT;
   // Windows launches npm's JavaScript entry point directly. Keep the fake offline there too.
   const preloads = [];
   if (process.platform === 'win32') {
-    const stub = path.join(tmp, 'npm-fixture.mjs');
+    const stub = path.join(scratch, 'npm-fixture.mjs');
     fs.writeFileSync(
       stub,
       `import child from 'node:child_process';

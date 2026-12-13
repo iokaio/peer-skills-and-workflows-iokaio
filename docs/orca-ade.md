@@ -46,7 +46,13 @@ Give the agent running inside Orca this instruction.
    The Claude and Antigravity archive catalogs still point to upstream.
    If a packaged plugin is specifically required, see [plugin options](installation.md#plugin)
    and keep the corresponding linked skills and hooks out of that profile.
-5. Run `.\install.ps1 doctor -Live -Repo <absolute-project-root>` for an iokaio Git
+5. Before starting an owned run, verify that the target project's
+   `.peer-skills-and-workflows/` directory is untracked and ignored. With
+   project authorization run `node tools/bind.mjs exclude --repo <project-root>`
+   to establish its local exclusion. Verify the result before creating run
+   records. An unignored directory blocks succession even when the files are
+   untracked.
+6. Run `.\install.ps1 doctor -Live -Repo <absolute-project-root>` for an iokaio Git
    checkout. Report the fork path and commit, engine list, replaced entries,
    unresolved conflicts, worker settings and remaining human approvals.
    Never grant hook trust on the user's behalf. In fresh Orca agent sessions,

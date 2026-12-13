@@ -930,7 +930,7 @@ test('Git path names that are not UTF-8 make a directory identity unsupported, n
   );
 });
 
-test('escaped Git names stay opaque text: source, child, gitlink, workflow-source and discovery names are the same under POSIX and Win32 path semantics, and no path or filesystem function receives one', () => {
+test('escaped Git names stay opaque text: source, child, gitlink, workflow-source and discovery names are the same under POSIX and Win32 path semantics, and no path or filesystem function receives one', (t) => {
   const unsupported = 'path name is not valid UTF-8; such names are not supported';
   const dir = repository('escaped-opaque', {
     'README.md': '# P\n',
@@ -942,10 +942,12 @@ test('escaped Git names stay opaque text: source, child, gitlink, workflow-sourc
   const blob = git(dir, 'rev-parse', 'HEAD:README.md').trim();
   const head = git(dir, 'rev-parse', 'HEAD').trim();
   const name = (...parts) => Buffer.concat(parts.map((part) => Buffer.from(part)));
-  // Index-only, so any host can hold them. Each invalid name has a literal
+  // Git for Windows can discard these index entries even with exit status zero. Each invalid name has a literal
   // backslash, which Windows path functions would read as a separator; the
   // valid name with one is ordinary content.
   indexOnlyEntry(dir, '100644', blob, name('docs/a\\b.md'));
+  if (process.platform === 'win32' && !git(dir, 'ls-files', '-z').split('\0').includes('docs/a\\b.md'))
+    return t.skip('Git for Windows discarded the literal backslash index entry');
   indexOnlyEntry(dir, '100644', blob, name('docs/a\\b', [0xff], '.md'));
   indexOnlyEntry(dir, '160000', head, name('lib/\\', [0xfe]));
   indexOnlyEntry(dir, '100644', blob, name('workflow/caf\\', [0xff], '.md'));

@@ -112,7 +112,7 @@ For a fresh machine with Node.js 22+ and Git 2.31+ run these from the clone.
 .\install.ps1 doctor -Live
 ```
 
-Without PowerShell use `node tools/ioka.mjs install` and `node tools/ioka.mjs doctor`.
+Without PowerShell use `node tools/ioka.mjs setup-orca` and `node tools/ioka.mjs doctor --live`.
 Run `doctor` first on existing systems. For Orca follow the
 [ADE setup guide](docs/orca-ade.md). Use one installation mode per engine.
 The [installation reference](docs/installation.md) covers custom scopes, plugin

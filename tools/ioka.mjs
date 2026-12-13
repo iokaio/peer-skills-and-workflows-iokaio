@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { backup, checkCatalog, orcaCommand, prerequisite, previousSource, runtime } from './lib/ioka-orca.mjs';
 import { runInstall } from './install.mjs';
 import { sourceRoot, terminal } from './lib/cli.mjs';
+import { ignoreCoverage, trackedLocalPaths } from './lib/bind.mjs';
 import { git } from './lib/git.mjs';
 import { checkReferences, isOwnedLink, PACKAGE_SKILLS } from './lib/install.mjs';
 import { commandOnPath, INSTALL_ENGINES, resolveEngines } from './lib/install-engines.mjs';
@@ -128,6 +129,17 @@ export function runIoka(
   const duplicate = pluginConflicts(host, engines, out);
   const current = checkPluginPayload({ sourceRoot, out });
   const assignments = reportWorkers(path.resolve(values.repo ?? sourceRoot), out);
+  if (values.repo !== undefined) {
+    const checkout = fs.realpathSync.native(values.repo);
+    if (trackedLocalPaths(checkout).length)
+      throw new Error('Tracked local workflow records in ' + checkout + '. Resolve before succession.');
+    if (!ignoreCoverage(checkout).ignored)
+      out.info(
+        'Before local run storage or succession, run node tools/bind.mjs exclude --repo "' +
+          checkout +
+          '" with project authorization.',
+      );
+  }
   const setup = action === 'setup-orca';
   let installOrca;
   if (setup || values.live) {
