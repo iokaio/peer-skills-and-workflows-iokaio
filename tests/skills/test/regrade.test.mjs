@@ -341,6 +341,19 @@ test('a revision that changes deterministic expectations must be inspected under
     report.cases.find((caseDef) => caseDef.id === 'plain').engines.claude.cells[0].deterministic.suiteHash,
     result.suite.judged,
   );
+  const original = () => buildReport({ runDir, standingEngines: STANDING, replicates: 1 });
+  assert.throws(original, /recorded suite changes deterministic expectations of plain.*Run inspect first/);
+  const semanticOnly = revision('semantic-only', (dir) =>
+    editCase(dir, 'quiet', (def) => {
+      def.effect = 'updated description';
+    }),
+  );
+  assert.throws(
+    () => buildReport({ runDir, standingEngines: STANDING, replicates: 1, suite: semanticOnly }),
+    /inspected under another suite/,
+  );
+  reinspectRun({ runDir, out: quiet, cells: ['plain/claude/001', 'plain/codex/001'] });
+  assert.equal(original().cases.find((entry) => entry.id === 'plain').certified, true);
 });
 
 test('a revision may be named by a tree-ish of a repository holding tests/skills/suites/<name>', () => {

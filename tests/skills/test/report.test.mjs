@@ -112,6 +112,13 @@ function allPass(cases, engines = STANDING, replicates = 3) {
   return judgments;
 }
 
+test('a report requires a nonempty set of recognized engines and a positive replicate count', () => {
+  for (const engines of [[], [''], ['other'], ['claude', 'unknown']]) {
+    assert.throws(() => report(null, 1, engines), /--engines/);
+  }
+  assert.throws(() => report(null, 0), /--replicates/);
+});
+
 test('without judgments every semantic criterion is ungraded and nothing with a semantic criterion certifies', () => {
   run('claude', ['good', 'plain']);
   run('codex', ['good', 'plain']);
@@ -180,7 +187,10 @@ test('fully graded passes certify at the bar; one failed criterion makes the cas
 
   // The bar is per standing engine: a run on one engine alone never certifies.
   assert.equal(report(graded, 3, ['claude']).cases.find((caseDef) => caseDef.id === 'good').certified, true);
-  assert.equal(report(graded, 3, ['claude', 'other']).cases.find((caseDef) => caseDef.id === 'good').certified, false);
+  assert.equal(
+    report(graded, 3, ['claude', 'antigravity']).cases.find((caseDef) => caseDef.id === 'good').certified,
+    false,
+  );
   // Fewer replicates than the bar is incomplete.
   assert.equal(status(report(graded, 4), 'good', 'claude'), 'incomplete');
 });

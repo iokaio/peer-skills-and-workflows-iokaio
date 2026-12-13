@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canonical, canonicalLocation, isWithin } from '../../../tools/lib/paths.mjs';
-import { isoNow, ordinal, packageRoot, readJson, writeJson } from './common.mjs';
+import { digestOfManifest, isoNow, manifestOf, ordinal, packageRoot, readJson, writeJson } from './common.mjs';
 import {
   ENGINE_DEFAULT_VERBOSITY,
   ENGINES,
@@ -19,7 +19,14 @@ import {
   validateSettings,
   verbosityFor,
 } from './engines.mjs';
-import { git, materializeDirectory, materializeTree, resolveTree, sourceIdentity } from './materialize.mjs';
+import {
+  directoryDigest,
+  git,
+  materializeDirectory,
+  materializeTree,
+  resolveTree,
+  sourceIdentity,
+} from './materialize.mjs';
 import { loadSuite } from './suite.mjs';
 import { planAttempt, readAttempt, runAttempt } from './attempt.mjs';
 
@@ -62,7 +69,7 @@ export function resolveSource(source) {
     const dir = canonical(source.dir);
     if (!dir) throw new Error(`source directory ${source.dir} does not exist`);
     if (!fs.existsSync(path.join(dir, 'skills'))) throw new Error(`source directory ${dir} has no skills/ directory`);
-    return { kind: 'directory', dir, tree: null };
+    return { kind: 'directory', dir, tree: null, digest: directoryDigest(dir) };
   }
   const repo = canonical(source.repo ?? packageRoot);
   if (!repo) throw new Error(`repository ${source.repo} does not exist`);
@@ -147,7 +154,8 @@ export function planRun({
           return found;
         });
   const resolvedSource = resolveSource(source);
-  const { location, existing } = resolveRunDir(runDir, { repo: resolvedSource.repo ?? null });
+  const { location, existing } = resolveRunDir(runDir, { repo: resolvedSource.repo ?? resolvedSource.dir });
+  const sourceRoot = path.join(location, 'source');
   if (existing) {
     if (existing.format !== RUN_FORMAT) throw new Error(`${location} holds a run of unknown format ${existing.format}`);
     if (existing.suite.name !== suite.name || existing.suite.hash !== suite.hash) {
@@ -160,6 +168,13 @@ export function planRun({
         `run ${location} pins source tree ${existing.source.tree}; a different tree (${resolvedSource.tree}) needs a new run directory`,
       );
     }
+    if (
+      resolvedSource.kind === 'directory' &&
+      (existing.source.tree || existing.source.digest !== resolvedSource.digest)
+    ) {
+      throw new Error(`run ${location} pins a different source; a changed directory needs a new run directory`);
+    }
+    verifyRetainedSource(sourceRoot, existing.source);
     // A run created before the verbosity dimension existed ran at the engine default.
     const recordedVerbosity = existing.verbosity?.requested ?? ENGINE_DEFAULT_VERBOSITY;
     if (recordedVerbosity !== verbosityRecord.requested) {
@@ -168,7 +183,6 @@ export function planRun({
       );
     }
   }
-  const sourceRoot = path.join(location, 'source');
   const sessionInstruction = planSessionInstruction(settings.engine, sourceRoot, resolvedSource, existing);
   const cells = [];
   const skipped = [];
@@ -284,12 +298,23 @@ export function describePlan(plan) {
   };
 }
 
+function verifyRetainedSource(root, source) {
+  if (digestOfManifest(manifestOf(root)) !== source.digest)
+    throw new Error(
+      `the retained source at ${root} no longer matches its recorded digest; the run directory was altered`,
+    );
+}
+
 function createRun(plan, now) {
   fs.mkdirSync(plan.runDir, { recursive: true });
   let manifest;
   if (plan.source.kind === 'tree') manifest = materializeTree(plan.source.repo, plan.source.tree, plan.sourceRoot);
   else manifest = materializeDirectory(plan.source.dir, plan.sourceRoot);
   const identity = sourceIdentity(manifest, plan.source.tree);
+  if (plan.source.kind === 'directory' && plan.source.digest !== identity.digest)
+    throw new Error(
+      `source differs from the one planned at ${plan.source.dir}; the source changed between planning and running`,
+    );
   writeJson(path.join(plan.runDir, 'source-manifest.json'), { ...identity, files: manifest });
   // The instruction as the materialized tree carries it, for every engine
   // the run will hold; each Codex attempt's command.json records what it
@@ -456,6 +481,7 @@ export function retryCell({
   if (!eligibility.eligible)
     throw new Error(`cell ${cell} is not eligible for a transport retry: ${eligibility.reason}`);
   const original = eligibility.attempts[0];
+  verifyRetainedSource(path.join(location, 'source'), existing.source);
   const suite = loadSuite(existing.suite.name, path.join(location, 'suites'));
   if (suite.hash !== existing.suite.hash)
     throw new Error(`the run's suite snapshot no longer matches its recorded hash; the run directory was altered`);

@@ -25,12 +25,13 @@ export function writeJson(file, value) {
 }
 
 /** Relative POSIX paths of every file below `root`, sorted, skipping `skip` top-level names. */
-export function walkFiles(root, { skip = [] } = {}) {
+export function walkFiles(root, { skip = [], include } = {}) {
   const files = [];
   const visit = (dir, rel) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const relative = rel ? `${rel}/${entry.name}` : entry.name;
       if (!rel && skip.includes(entry.name)) continue;
+      if (include && !include(relative)) continue;
       if (entry.isDirectory() && !entry.isSymbolicLink()) visit(path.join(dir, entry.name), relative);
       else files.push(relative);
     }

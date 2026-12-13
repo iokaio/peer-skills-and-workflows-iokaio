@@ -1,6 +1,14 @@
 # Enforce LF line endings on archive text inputs and their authoring sources
 # so deterministic release archives produce identical SHA-256 digests across
 # macOS, Linux and Windows checkouts.
+# Keep authored JavaScript and the executable commit hook compatible with
+# Prettier and Node's shebang rules when core.autocrlf is enabled.
+*.mjs text eol=lf
+*.js text eol=lf
+*.cjs text eol=lf
+.githooks/commit-msg text eol=lf
+# Suite hashes and deterministic grading depend on exact prompt and fixture bytes.
+tests/skills/suites/** text=auto eol=lf
 LICENSE text eol=lf
 README.md text eol=lf
 package.json text eol=lf

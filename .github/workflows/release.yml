@@ -1,12 +1,7 @@
 name: Release plugin archive
 
-# Publishes the deterministic peer-v<version>.zip archive and SHA256SUMS as
-# GitHub Release assets whenever main advances to a catalog release version
-# that has not been published yet. Ordinary non-release merges on main exit
-# cleanly without modifying releases.
+# Personal iokaio fork. Pushes must never publish release assets.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

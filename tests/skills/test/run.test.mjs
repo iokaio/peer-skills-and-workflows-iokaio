@@ -136,6 +136,49 @@ test('a run directory inside this checkout, or inside the source repository, is 
   );
 });
 
+test('directory runs retain vendored packages and refuse changed inputs or retained sources', () => {
+  const dir = makeSource(path.join(scratch, 'directory'));
+  const runDir = path.join(scratch, 'runs', 'directory');
+  const options = { source: { dir }, runDir, cases: ['ask'] };
+  const runtime = 'tools/vendor/node_modules/yaml/package.json';
+  const plugin = 'plugins/peer/tools/vendor/node_modules/ajv/package.json';
+  const dev = 'node_modules/dev/package.json';
+  for (const name of [runtime, plugin, dev]) {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}');
+  }
+  assert.throws(() => plan({ ...options, runDir: path.join(dir, 'run') }), /inside the checkout/);
+  executeRun(plan(options), { out: quiet });
+  const kept = path.join(runDir, 'source');
+  for (const name of [runtime, plugin]) assert.equal(fs.readFileSync(path.join(kept, name), 'utf8'), '{}');
+  assert.equal(fs.existsSync(path.join(kept, dev)), false);
+  fs.writeFileSync(path.join(dir, dev), 'new development dependency');
+  const resume = () => plan({ ...options, replicates: 2 });
+  assert.equal(resume().cells.length, 1);
+  fs.writeFileSync(path.join(dir, runtime), 'changed');
+  assert.throws(resume, /different source/);
+  fs.writeFileSync(path.join(dir, runtime), '{}');
+  const other = makeSource(path.join(scratch, 'other-source'));
+  assert.throws(() => plan({ ...options, source: { dir: other } }), /different source/);
+  fs.writeFileSync(path.join(kept, runtime), 'changed');
+  assert.throws(resume, /retained source.*altered/);
+});
+
+test('the report CLI rejects empty or unknown engines and zero replicates before writing', () => {
+  const runDir = path.join(scratch, 'invalid-report');
+  for (const args of [
+    ['--engines', ','],
+    ['--engines', 'codex,typo'],
+    ['--replicates', '0'],
+  ]) {
+    const result = spawnSync(process.execPath, [runner, 'report', '--run-dir', runDir, ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(result.stderr.includes(args[0]));
+  }
+  assert.equal(fs.existsSync(runDir), false);
+});
+
 test('a planned run writes nothing; an executed run retains every attempt and preserves fixture bytes', () => {
   const runDir = path.join(scratch, 'runs', 'main');
   const before = manifestOf(suiteDir);

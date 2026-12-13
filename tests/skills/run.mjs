@@ -48,7 +48,7 @@ import { readJson, skillsTestRoot } from './lib/common.mjs';
 import { ENGINES } from './lib/engines.mjs';
 import { describePlan, executeRun, planRun, retryCell } from './lib/run.mjs';
 import { reinspectRun } from './lib/reinspect.mjs';
-import { buildReport, loadJudgments, writeReport } from './lib/report.mjs';
+import { buildReport, loadJudgments, validateReportBar, writeReport } from './lib/report.mjs';
 import { listSuites, loadSuite } from './lib/suite.mjs';
 
 const USAGE =
@@ -227,13 +227,20 @@ try {
     case 'report': {
       if (!args['run-dir']) usage('--run-dir is required');
       if (args.repo !== undefined && args.suite === undefined) usage('--repo applies only with --suite');
+      const standingEngines =
+        args.engines === undefined ? defaults.standingEngines : args.engines.split(',').map((name) => name.trim());
+      const replicates = integer(args.replicates, '--replicates', defaults.replicates);
+      try {
+        validateReportBar(standingEngines, replicates);
+      } catch (error) {
+        usage(error.message);
+      }
       const judgments = args.judgments === undefined ? null : loadJudgments(args.judgments);
       const report = buildReport({
         runDir: args['run-dir'],
         judgments,
-        standingEngines:
-          args.engines === undefined ? defaults.standingEngines : args.engines.split(',').filter(Boolean),
-        replicates: integer(args.replicates, '--replicates', defaults.replicates),
+        standingEngines,
+        replicates,
         suite: args.suite ?? null,
         repo: args.repo ?? null,
       });

@@ -115,10 +115,9 @@ test('the PR merge gate enforces archive digest parity on release PRs while stay
   assert.ok(parity.env?.GH_TOKEN, 'read-only PR gate passes GH_TOKEN for GitHub release asset lookup');
 });
 
-test('the post-merge release workflow publishes deterministic archives on main with least privilege and pinned actions', () => {
+test('release publication requires manual dispatch on main with least privilege and pinned actions', () => {
   const release = workflow('release.yml');
-  assert.deepEqual(release.on.push.branches, ['main']);
-  assert.ok('workflow_dispatch' in release.on);
+  assert.deepEqual(Object.keys(release.on), ['workflow_dispatch']);
   assert.equal(
     release.jobs.release.if,
     "github.ref == 'refs/heads/main'",

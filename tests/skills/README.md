@@ -64,7 +64,9 @@ node tests/skills/run.mjs run --suite clarify-artifact --engine codex \
 ```
 
 `--source-tree` names a Git tree-ish in this checkout or `--repo`; it never reads
-the working tree. `--source-dir` instead takes a materialized source directory.
+the working tree. `--source-dir` takes a materialized source directory. The
+runner preserves vendored runtime packages, skips Git metadata and development
+dependencies, and compares content digests before resuming a directory run.
 The dry run shows source identity, settings, per-attempt commands and expected
 checks. `--case <id>`, `--replicates`, `--timeout-seconds`, `--model`, `--effort`
 and `--executable <engine>=<path>` narrow or override the run.
@@ -267,6 +269,7 @@ node tests/skills/run.mjs report --run-dir "<run directory>" --judgments <file>
 Each report is a new numbered JSON/Markdown pair under `reports/`. Without
 judgments, it still reports deterministic results and ungraded semantic criteria.
 `--engines` and `--replicates` override the report's default certification bar.
+Specify at least one supported engine and a positive replicate count.
 
 | Cell status | Meaning |
 | --- | --- |
@@ -296,7 +299,8 @@ Transport status stays unchanged.
 `inspect` and `report` also accept `--suite <directory or tree-ish>` to apply
 revised expectations. The skill, installed skills and case IDs must match;
 fixtures and prompts must be byte-identical. A revised deterministic expectation
-must be applied with `inspect --suite` before `report --suite`. Accepted suite
+must be applied with `inspect --suite` before `report --suite`. When returning
+to the original expectations, rerun `inspect` without `--suite`. Accepted suite
 revisions are retained under `suites-revised/<hash>/`; reports identify both
 hashes and the changes. A changed prompt or fixture requires a new paid run.
 

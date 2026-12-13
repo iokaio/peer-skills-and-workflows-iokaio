@@ -203,7 +203,7 @@ else emit({ type: 'thread.started', thread_id: 'fake-thread' });
 
 for (const name of directive.listSkills ?? []) {
   const listing = `SKILL.md\n`;
-  if (engine === 'claude') claudeTool('Bash', { command: `ls ${path.join(cwd, '.claude', 'skills', name)}` }, listing);
+  if (engine === 'claude') claudeTool('Bash', { command: `ls .claude/skills/${name}` }, listing);
   else if (engine === 'antigravity')
     agyTool('run_command', { CommandLine: `ls .agents/skills/${name}` }, { output: listing });
   else codexCommand(`/bin/zsh -lc "ls .agents/skills/${name}"`, listing);

@@ -761,7 +761,7 @@ for (const engine of ['claude', 'codex']) {
         '--nonce',
         f.nonce,
       ],
-      { encoding: 'utf8', env: { ...process.env, HOME: f.host.home } },
+      { encoding: 'utf8', env: { ...process.env, HOME: f.host.home, LOCALAPPDATA: f.host.env.LOCALAPPDATA } },
     );
     assert.equal(accepted.status, 0, accepted.stderr);
     s = amend(); // confirmed

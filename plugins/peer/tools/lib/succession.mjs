@@ -474,24 +474,20 @@ export function readCounts(file) {
       `${file} is not a counts file (invalid JSON); restore it rather than starting counts again; report the problem if no valid copy is available`,
     );
   }
-  if (data?.format !== COUNTS_FORMAT || data.version !== COUNTS_VERSION || !Array.isArray(data.sessions)) {
-    throw new Error(
-      `${file} is not a version ${COUNTS_VERSION} counts file; restore it rather than starting counts again; report the problem if no valid copy is available`,
-    );
-  }
   checkCounts(data, file);
   return data;
 }
 
-// Validate the persisted v1 meaning at ingress, before show can assess it or
-// observe can merge and overwrite it. Counts include only retained distinct
-// event IDs, even when earlier history is unknown and lowerBound is true.
-function checkCounts(data, file) {
+// Apply the same invariants before replacing a good record as when loading one.
+function checkCounts(data, file, writing = false) {
+  const recovery = writing
+    ? 'the observation is refused and the counts are unchanged'
+    : 'restore it rather than starting counts again; report the problem if no valid copy is available';
+  if (data?.format !== COUNTS_FORMAT || data.version !== COUNTS_VERSION || !Array.isArray(data.sessions)) {
+    throw new Error(`${file} is not a version ${COUNTS_VERSION} counts file; ${recovery}`);
+  }
   const fail = (field, message) => {
-    throw new Error(
-      `${file}: invalid version ${COUNTS_VERSION} counts at ${field}: ${message}; ` +
-        'restore a valid copy rather than starting counts again; report the problem if none is available',
-    );
+    throw new Error(`${file}: invalid version ${COUNTS_VERSION} counts at ${field}: ${message}; ${recovery}`);
   };
   const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const text = (value) => typeof value === 'string' && value.trim() !== '';
@@ -537,6 +533,7 @@ function checkCounts(data, file) {
 
 /** Write a counts file through a temporary file beside it, so a reader never sees half a record. */
 export function writeCounts(file, counts) {
+  checkCounts(counts, file, true);
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
   fs.writeFileSync(temporary, `${JSON.stringify(counts, null, 2)}\n`);
   fs.renameSync(temporary, file);

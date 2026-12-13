@@ -1,5 +1,10 @@
 # Installation
 
+This fork is for personal use on iokaio projects. Use the linked checkout for
+local customizations. The marketplace and release instructions below describe
+upstream distribution. This fork only permits a manually triggered release
+workflow and never publishes on push.
+
 Install the package as the `peer` plugin, or link a checkout's skills for
 development and writing-only use. Use one mode per engine. A linked `workflow`
 set and the plugin can both run successor hooks. Linked skills in

@@ -9,11 +9,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ordinal, readJson, writeJson } from './common.mjs';
-import { ENGINE_DEFAULT_VERBOSITY, effortLabel } from './engines.mjs';
+import { ENGINES, ENGINE_DEFAULT_VERBOSITY, effortLabel } from './engines.mjs';
 import { loadSuite } from './suite.mjs';
 import { cellAttempts, resolveRunDir } from './run.mjs';
 import { CLASSIFIER_BEFORE_RECORDS } from './inspect.mjs';
-import { loadRevisedSuite } from './revise.mjs';
+import { compareSuites, loadRevisedSuite, REVISED_SUITES_DIR } from './revise.mjs';
 
 /**
  * Parse and validate a judgments file; a grader must be named. Each criterion
@@ -169,6 +169,52 @@ function observedCounts(cells) {
   return counts;
 }
 
+export function validateReportBar(engines, replicates) {
+  if (
+    !Array.isArray(engines) ||
+    !engines.length ||
+    engines.some((name) => typeof name !== 'string' || !Object.hasOwn(ENGINES, name))
+  ) {
+    throw new Error(`--engines must name one or more supported engines: ${Object.keys(ENGINES).join(', ')}`);
+  }
+  if (!Number.isSafeInteger(replicates) || replicates < 1) throw new Error('--replicates must be a positive integer');
+}
+
+// An inspection may come from any retained revision, even for a report
+// against the original suite. Semantic-only edits never require reinspection.
+function checkInspections(location, recorded, suite, cases) {
+  const differences = new Map([[suite.hash, new Set()]]);
+  const stale = [];
+  const changed = new Set();
+  for (const entry of cases) {
+    for (const summary of Object.values(entry.engines)) {
+      for (const cell of summary.cells) {
+        if (!cell.deterministic) continue;
+        const hash = cell.deterministic.suiteHash ?? recorded.hash;
+        if (!differences.has(hash)) {
+          if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error(`Invalid inspection suite hash for ${cell.cell}`);
+          const inspected =
+            hash === recorded.hash ? recorded : loadSuite(suite.name, path.join(location, REVISED_SUITES_DIR, hash));
+          if (inspected.hash !== hash) throw new Error(`Retained inspection suite changed for ${cell.cell}`);
+          const diff = compareSuites(inspected, suite);
+          differences.set(hash, new Set(diff.filter((change) => change.deterministic).map((change) => change.case)));
+        }
+        if (differences.get(hash).has(entry.id)) {
+          changed.add(entry.id);
+          stale.push(cell.cell);
+        }
+      }
+    }
+  }
+  if (stale.length) {
+    const target = recorded.hash === suite.hash ? 'recorded' : 'revised';
+    const command = target === 'recorded' ? 'inspect' : 'inspect --suite';
+    throw new Error(
+      `the ${target} suite changes deterministic expectations of ${[...changed].join(', ')}, but these cells were inspected under another suite: ${stale.join(', ')}. Run ${command} first`,
+    );
+  }
+}
+
 /**
  * Build the report for the run at `runDir`. `standingEngines` and
  * `replicates` define the bar; `judgments` is a loaded judgments file or
@@ -185,6 +231,7 @@ export function buildReport({
   suite: revision = null,
   repo = null,
 }) {
+  validateReportBar(standingEngines, replicates);
   const { location, existing } = resolveRunDir(runDir);
   if (!existing) throw new Error(`${location} holds no run`);
   let suite = loadSuite(existing.suite.name, path.join(location, 'suites'));
@@ -192,6 +239,7 @@ export function buildReport({
     throw new Error(
       `the run's suite snapshot no longer matches its recorded hash ${existing.suite.hash}; the run directory was altered`,
     );
+  const recorded = suite;
   let revised = null;
   if (revision !== null) {
     revised = loadRevisedSuite(location, existing, revision, { repo });
@@ -227,28 +275,8 @@ export function buildReport({
     const certified = standingEngines.every((engine) => engines[engine]?.status === 'certified');
     cases.push({ id: caseDef.id, effect: caseDef.effect, certified, engines });
   }
+  checkInspections(location, recorded, suite, cases);
   const certified = cases.every((caseDef) => caseDef.certified);
-  if (revised) {
-    // Deterministic expectations are judged by `inspect`; a revision that changes them must have been inspected under before it is reported.
-    const stale = [];
-    for (const entry of revised.diff.filter((change) => change.deterministic)) {
-      const caseDef = cases.find((candidate) => candidate.id === entry.case);
-      for (const summary of Object.values(caseDef.engines)) {
-        for (const cell of summary.cells)
-          if (cell.deterministic && (cell.deterministic.suiteHash ?? existing.suite.hash) !== revised.hash)
-            stale.push(cell.cell);
-      }
-    }
-    if (stale.length)
-      throw new Error(
-        `the revised suite changes deterministic expectations of ${revised.diff
-          .filter((change) => change.deterministic)
-          .map((change) => change.case)
-          .join(
-            ', ',
-          )}, but these cells were inspected under another suite: ${stale.join(', ')}. Run inspect --suite first`,
-      );
-  }
   return {
     generated: new Date(now()).toISOString(),
     runDir: location,

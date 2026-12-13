@@ -5,10 +5,11 @@
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { digestOfManifest, manifestOf, sha256, writeJson } from './common.mjs';
 
+// Git for Windows accepts Git's /dev/null spelling but rejects Node's Windows device path.
+const GIT_NULL = '/dev/null';
 const GIT_IDENTITY = [
   '-c',
   'user.name=skill-suite',
@@ -17,7 +18,7 @@ const GIT_IDENTITY = [
   '-c',
   'commit.gpgsign=false',
   '-c',
-  `core.hooksPath=${os.devNull}`,
+  `core.hooksPath=${GIT_NULL}`,
 ];
 
 /** Git with the caller's checkout-specific variables and personal configuration out of the way. */
@@ -25,7 +26,7 @@ export function git(args, cwd, { input } = {}) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) if (!key.startsWith('GIT_')) env[key] = value;
   env.GIT_CONFIG_NOSYSTEM = '1';
-  env.GIT_CONFIG_GLOBAL = os.devNull;
+  env.GIT_CONFIG_GLOBAL = GIT_NULL;
   env.GIT_OPTIONAL_LOCKS = '0';
   const result = spawnSync('git', args, { cwd, env, input, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 });
   if (result.error) throw new Error(`cannot run git ${args[0]}: ${result.error.message}`);
@@ -69,6 +70,18 @@ export function materializeTree(repo, tree, dest, prefix = null) {
   return manifestOf(dest);
 }
 
+// Directory plans must hash exactly the files that the copy will contain.
+// Vendored runtime packages ship in both the authoring tree and plugin payload.
+function includeSource(relative) {
+  if (path.posix.basename(relative) === '.git') return false;
+  if (path.posix.basename(relative) !== 'node_modules') return true;
+  return /^(?:plugins\/peer\/)?tools\/vendor\/node_modules(?:\/|$)/.test(relative);
+}
+
+export function directoryDigest(source) {
+  return digestOfManifest(manifestOf(source, { include: includeSource }));
+}
+
 /** Copy an already materialized directory (for example a working tree) into `dest`, byte for byte. */
 export function materializeDirectory(source, dest) {
   if (fs.existsSync(dest)) throw new Error(`source destination ${dest} already exists`);
@@ -77,7 +90,7 @@ export function materializeDirectory(source, dest) {
     errorOnExist: true,
     force: false,
     verbatimSymlinks: true,
-    filter: (item) => path.basename(item) !== '.git' && path.basename(item) !== 'node_modules',
+    filter: (item) => includeSource(path.relative(source, item).split(path.sep).join('/')),
   });
   return manifestOf(dest);
 }

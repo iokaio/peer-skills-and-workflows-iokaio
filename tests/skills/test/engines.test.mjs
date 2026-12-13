@@ -19,6 +19,7 @@ import {
 } from '../lib/engines.mjs';
 import { inspectAttempt, skillSignatures } from '../lib/inspect.mjs';
 import { fileExtent } from '../lib/read-provenance.mjs';
+import { installSkillLinks } from '../lib/materialize.mjs';
 import { parseJsonLines } from '../lib/trace-lines.mjs';
 import { makeSource, temporaryDirectory } from '../test-support/fixtures.mjs';
 
@@ -106,7 +107,7 @@ test('each engine launch carries the requested settings and the retained permiss
   );
   assert.equal(codex.argv[codex.argv.indexOf('--sandbox') + 1], 'workspace-write');
   assert.equal(codex.argv[codex.argv.indexOf('-C') + 1], '/run/attempt/workspace');
-  assert.equal(codex.argv[codex.argv.indexOf('-o') + 1], '/run/attempt/final.txt');
+  assert.equal(codex.argv[codex.argv.indexOf('-o') + 1], path.join(settings.attemptDir, 'final.txt'));
   assert.equal(codex.argv.at(-1), '-');
 });
 
@@ -1491,16 +1492,7 @@ test('parseJsonLines and all three adapters retain JSON null and non-object trac
   try {
     const sourceRoot = makeSource(path.join(root, 'source'));
     const workspace = path.join(root, 'workspace');
-    fs.mkdirSync(path.join(workspace, '.agents', 'skills'), { recursive: true });
-    fs.mkdirSync(path.join(workspace, '.claude', 'skills'), { recursive: true });
-    fs.symlinkSync(
-      path.join(sourceRoot, 'skills', 'clarify-artifact'),
-      path.join(workspace, '.agents', 'skills', 'clarify-artifact'),
-    );
-    fs.symlinkSync(
-      path.join(sourceRoot, 'skills', 'clarify-artifact'),
-      path.join(workspace, '.claude', 'skills', 'clarify-artifact'),
-    );
+    installSkillLinks(workspace, sourceRoot, ['clarify-artifact']);
     const skillFile = path.join(sourceRoot, 'skills', 'clarify-artifact', 'SKILL.md');
     const skillText = fs.readFileSync(skillFile, 'utf8');
     const extent = fileExtent(skillFile);

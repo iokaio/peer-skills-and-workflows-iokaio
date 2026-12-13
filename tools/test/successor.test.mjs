@@ -1039,7 +1039,13 @@ test('antigravity unverified Stop continues once before PreInvocation and once a
 test('antigravity CLI keeps an established turn count across loss and recovery of steering verification', () => {
   const f = fixture();
   const root = antigravityRoot(f, { inputs: [0, 2] });
-  const env = { ...process.env, HOME: f.host.home };
+  const env = {
+    ...process.env,
+    ...f.host.env,
+    HOME: f.host.home,
+    USERPROFILE: f.host.home,
+    XDG_STATE_HOME: f.host.home,
+  };
   const run = (args, input) => {
     const r = spawnSync(process.execPath, [helper, ...args], { encoding: 'utf8', env, input });
     return { status: r.status, stderr: r.stderr, json: r.stdout.trim() ? JSON.parse(r.stdout) : null };
@@ -1119,7 +1125,13 @@ test('antigravity CLI keeps an established turn count across loss and recovery o
 test('antigravity keeps established-count due reminders, CLI exit 3, one Stop continuation, and quiet replay when verification is lost at threshold', () => {
   const f = fixture();
   const root = antigravityRoot(f, { inputs: [0, 2] });
-  const env = { ...process.env, HOME: f.host.home };
+  const env = {
+    ...process.env,
+    ...f.host.env,
+    HOME: f.host.home,
+    USERPROFILE: f.host.home,
+    XDG_STATE_HOME: f.host.home,
+  };
   const run = (args, input) => {
     const r = spawnSync(process.execPath, [helper, ...args], { encoding: 'utf8', env, input });
     return { status: r.status, stderr: r.stderr, json: r.stdout.trim() ? JSON.parse(r.stdout) : null };

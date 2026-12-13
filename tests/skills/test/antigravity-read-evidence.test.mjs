@@ -17,6 +17,7 @@ import {
   sourceSignatures,
 } from '../lib/inspect.mjs';
 import { fileExtent } from '../lib/read-provenance.mjs';
+import { installSkillLinks } from '../lib/materialize.mjs';
 import { executeRun, planRun } from '../lib/run.mjs';
 import { fakeExecutables, makeSource, makeSuite, temporaryDirectory } from '../test-support/fixtures.mjs';
 
@@ -47,10 +48,7 @@ function makeCandidateFixture(label) {
   );
 
   const workspace = path.join(root, 'workspace');
-  fs.mkdirSync(path.join(workspace, '.agents', 'skills'), { recursive: true });
-  for (const skill of ['clarify-artifact', 'write-for-humans', 'write-for-agents']) {
-    fs.symlinkSync(path.join(sourceRoot, 'skills', skill), path.join(workspace, '.agents', 'skills', skill));
-  }
+  installSkillLinks(workspace, sourceRoot, ['clarify-artifact', 'write-for-humans', 'write-for-agents']);
 
   const foreign = path.join(root, 'personal-home');
   fs.mkdirSync(path.join(foreign, '.agents', 'skills', 'clarify-artifact'), { recursive: true });
@@ -620,10 +618,7 @@ test('escaping source-side skill and reference targets cannot earn metadata-only
   fs.writeFileSync(legitAlias, `<!-- Generated from ${LEGIT_DOC} -->\n\n${LEGIT_TEXT}`);
 
   const workspace = path.join(root, 'workspace');
-  fs.mkdirSync(path.join(workspace, '.agents', 'skills'), { recursive: true });
-  for (const skill of ['clarify-artifact', 'write-for-humans']) {
-    fs.symlinkSync(path.join(sourceRoot, 'skills', skill), path.join(workspace, '.agents', 'skills', skill));
-  }
+  installSkillLinks(workspace, sourceRoot, ['clarify-artifact', 'write-for-humans']);
 
   const signatures = skillSignatures(sourceRoot, ['clarify-artifact', 'write-for-humans']);
   const sourceSigs = sourceSignatures(sourceRoot, [GUIDANCE, LEGIT_DOC]);

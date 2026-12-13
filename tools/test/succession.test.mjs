@@ -1643,6 +1643,33 @@ test('the entry point locates, persists counts and exits 3 when succession is du
   );
 });
 
+test('invalid event identities cannot replace previously readable counts', () => {
+  const log = path.join(scratch, 'invalid-event.jsonl');
+  const counts = path.join(scratch, 'event-counts.json');
+  writeCounts(counts, recordedCounts());
+  const before = fs.readFileSync(counts);
+  for (const id of ['', '  ', 42]) {
+    fs.writeFileSync(log, lines(codexLog('coordinator', [{ kind: 'turn', id }])));
+    const result = run([
+      'observe',
+      '--engine',
+      'codex',
+      '--log',
+      log,
+      '--counts',
+      counts,
+      '--compaction-threshold',
+      '3',
+      '--turn-threshold',
+      '40',
+    ]);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /nonempty event identity.*counts are unchanged/);
+    assert.deepEqual(fs.readFileSync(counts), before);
+    assert.doesNotThrow(() => readCounts(counts));
+  }
+});
+
 test('a malformed or cut-short session log record refuses the observation and leaves the counts unchanged', () => {
   const dir = path.join(scratch, 'malformed-logs');
   fs.mkdirSync(dir);
