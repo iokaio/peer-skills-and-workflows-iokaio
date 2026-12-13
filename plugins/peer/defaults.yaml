@@ -1,4 +1,4 @@
-# Personal iokaio assignments. Repository, plan, phase and operator layers can override them.
+# iokaio recommendations only. Explicit task instructions override the suggested pairings.
 profiles:
   astra-high: {agent: codex, model: gpt-6.3-astra, effort: high}
   astra-max: {agent: codex, model: gpt-6.3-astra, effort: max}

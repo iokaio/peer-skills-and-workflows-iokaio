@@ -10,7 +10,13 @@ personally. Project instructions govern implementation and acceptance. Read
 applicable `PLAN-GUIDANCE.md` before [planning](skills/peer-plan/SKILL.md).
 Use the project's existing evidence and handoff locations.
 
-## Worker defaults
+## Recommended workers
+
+These pairings are suggestions. Follow explicit instructions to the agent
+for this task, including a different host, peer, model or effort. Keep
+compatible settings for fields left open. A one-off change leaves future
+runs and other roles alone. If the requested choice is unavailable, report
+the mismatch before dispatch and let the operator choose a replacement.
 
 | Role | Engine and model | Effort |
 | --- | --- | --- |

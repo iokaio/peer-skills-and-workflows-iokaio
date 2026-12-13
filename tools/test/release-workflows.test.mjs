@@ -27,8 +27,8 @@ function makeFixture(name) {
   }
   for (const catalog of [
     '.agents/plugins/marketplace.json',
-    '.antigravity-plugin/marketplace.json',
-    '.claude-plugin/marketplace.json',
+    '.antigravity-plugin/archive-reference.json',
+    '.claude-plugin/archive-reference.json',
   ]) {
     const dest = path.join(dir, catalog);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -132,8 +132,8 @@ test('checkReleasePr fails closed on git diff errors, skips only on clean empty 
 test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with changed digest, hosted release asset checks, and pinned new versions', () => {
   const dir = makeFixture('pr-reuse');
   const baseSha = '2'.repeat(40);
-  const agyCatalogPath = path.join(dir, '.antigravity-plugin', 'marketplace.json');
-  const claudeCatalogPath = path.join(dir, '.claude-plugin', 'marketplace.json');
+  const agyCatalogPath = path.join(dir, '.antigravity-plugin', 'archive-reference.json');
+  const claudeCatalogPath = path.join(dir, '.claude-plugin', 'archive-reference.json');
   const initialAgy = fs.readFileSync(agyCatalogPath, 'utf8');
   const initialClaude = fs.readFileSync(claudeCatalogPath, 'utf8');
   const initialSha = JSON.parse(initialAgy).plugins[0].source.sha256;
@@ -153,7 +153,7 @@ test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with c
       if (args[0] === 'diff') {
         return {
           status: 0,
-          stdout: '.antigravity-plugin/marketplace.json\n.claude-plugin/marketplace.json\n',
+          stdout: '.antigravity-plugin/archive-reference.json\n.claude-plugin/archive-reference.json\n',
           stderr: '',
           error: null,
         };
@@ -162,12 +162,12 @@ test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with c
         const target = args.at(-1);
         return {
           status: 0,
-          stdout: target === '.claude-plugin/marketplace.json' ? `${target}\n` : '',
+          stdout: target === '.claude-plugin/archive-reference.json' ? `${target}\n` : '',
           stderr: '',
           error: null,
         };
       }
-      if (args[0] === 'show' && args[1] === `${baseSha}:.claude-plugin/marketplace.json`) {
+      if (args[0] === 'show' && args[1] === `${baseSha}:.claude-plugin/archive-reference.json`) {
         return { status: 0, stdout: legacyClaude, stderr: '', error: null };
       }
       throw new Error(`unexpected git call: ${args.join(' ')}`);
@@ -184,7 +184,7 @@ test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with c
     baseSha,
     runGit: (args) => {
       if (args[0] === 'diff')
-        return { status: 0, stdout: '.claude-plugin/marketplace.json\n', stderr: '', error: null };
+        return { status: 0, stdout: '.claude-plugin/archive-reference.json\n', stderr: '', error: null };
       if (args[0] === 'ls-tree') return { status: 0, stdout: `${args.at(-1)}\n`, stderr: '', error: null };
       if (args[0] === 'show') {
         return {
@@ -218,7 +218,7 @@ test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with c
       if (args[0] === 'diff') {
         return {
           status: 0,
-          stdout: '.antigravity-plugin/marketplace.json\n.claude-plugin/marketplace.json\n',
+          stdout: '.antigravity-plugin/archive-reference.json\n.claude-plugin/archive-reference.json\n',
           stderr: '',
           error: null,
         };
@@ -255,7 +255,7 @@ test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with c
     if (args[0] === 'diff') {
       return {
         status: 0,
-        stdout: '.antigravity-plugin/marketplace.json\n.claude-plugin/marketplace.json\n',
+        stdout: '.antigravity-plugin/archive-reference.json\n.claude-plugin/archive-reference.json\n',
         stderr: '',
         error: null,
       };
@@ -351,7 +351,7 @@ test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with c
       if (args[0] === 'diff') {
         return {
           status: 0,
-          stdout: '.antigravity-plugin/marketplace.json\n.claude-plugin/marketplace.json\n',
+          stdout: '.antigravity-plugin/archive-reference.json\n.claude-plugin/archive-reference.json\n',
           stderr: '',
           error: null,
         };
@@ -588,7 +588,7 @@ process.exit(2);
     if (args[0] === 'diff') {
       return {
         status: 0,
-        stdout: '.antigravity-plugin/marketplace.json\n.claude-plugin/marketplace.json\n',
+        stdout: '.antigravity-plugin/archive-reference.json\n.claude-plugin/archive-reference.json\n',
         stderr: '',
         error: null,
       };

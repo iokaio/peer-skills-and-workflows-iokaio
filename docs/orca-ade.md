@@ -35,17 +35,17 @@ Give the agent running inside Orca this instruction.
    ```
 
    Stop on any failure. Inspect the preview before applying it. The setup
-   command verifies live assignments, backs up settings, installs the bundled
-   orchestration skill where needed and migrates recognized links and hooks.
-   Grok and Copilot are review workers. They receive explicit review briefs
-   and paths to the canonical references. The native linked hook targets are
-   Claude, Codex and Antigravity. Do not install this as an Orca IDE plugin.
-4. Use one linked installation across the detected engines. Check both the
-   shared Codex and Antigravity skills and Claude's separate directory. Remove
-   confirmed upstream packaged duplicates through each engine's own manager.
-   The Claude and Antigravity archive catalogs still point to upstream.
-   If a packaged plugin is specifically required, see [plugin options](installation.md#plugin)
-   and keep the corresponding linked skills and hooks out of that profile.
+   command checks the live catalog, backs up settings, installs the bundled
+   orchestration skill and confirms that no more operations are needed.
+   Worker pairings are recommendations. Explicit instructions to the agent
+   override them for the task. Check the requested combination before launch.
+4. On Windows expect Codex and Claude links and a local Antigravity package
+   with one `peer-successor` group. Check `agy plugin list --json`. Antigravity
+   may skip Windows junctions. Other hosts default to links. Never add a
+   second successor hook source or install this as an Orca IDE plugin.
+   Grok and Copilot read `~/.agents/skills` alongside Codex and receive no
+   successor hooks. Check both private skill directories for duplicates.
+   See [migration](../INSTALL.md#replace-an-original-installation).
 5. Before starting an owned run, verify that the target project's
    `.peer-skills-and-workflows/` directory is untracked and ignored. With
    project authorization run `node tools/bind.mjs exclude --repo <project-root>`
@@ -56,6 +56,8 @@ Give the agent running inside Orca this instruction.
    checkout. Report the fork path and commit, engine list, replaced entries,
    unresolved conflicts, worker settings and remaining human approvals.
    Never grant hook trust on the user's behalf. In fresh Orca agent sessions,
-   ask each engine to locate `peer-review/SKILL.md` and its workflow references
-   without launching a peer. Verify the path resolves into the fork. Distinguish
-   on-disk checks from actual session verification in the report.
+   ask each engine to list its available skills without using tools or
+   launching a peer. Expect one copy of all 17. Check `copilot skill list`
+   and `grok inspect` where supported. Linked Claude uses `/peer-review`.
+   Codex may display `peer:peer-review`. Verify references against the checkout
+   or its managed package. Report session discovery separately from doctor.

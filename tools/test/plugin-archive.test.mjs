@@ -37,8 +37,8 @@ function makeFixture(name) {
   }
   for (const catalog of [
     '.agents/plugins/marketplace.json',
-    '.antigravity-plugin/marketplace.json',
-    '.claude-plugin/marketplace.json',
+    '.antigravity-plugin/archive-reference.json',
+    '.claude-plugin/archive-reference.json',
   ]) {
     const dest = path.join(dir, catalog);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -206,8 +206,8 @@ test('both writers refuse a synchronized but structurally invalid package before
   assert.equal(fs.existsSync(outZip), false, 'archive writer must not write zip on invalid package');
   assert.equal(fs.existsSync(outSums), false, 'archive writer must not write sums on invalid package');
 
-  const agyCatalog = path.join(dir, '.antigravity-plugin', 'marketplace.json');
-  const claudeCatalog = path.join(dir, '.claude-plugin', 'marketplace.json');
+  const agyCatalog = path.join(dir, '.antigravity-plugin', 'archive-reference.json');
+  const claudeCatalog = path.join(dir, '.claude-plugin', 'archive-reference.json');
   const beforeAgy = fs.readFileSync(agyCatalog, 'utf8');
   const beforeClaude = fs.readFileSync(claudeCatalog, 'utf8');
   assert.throws(() => updateArchiveCatalogs({ sourceRoot: dir, out: silentOut }), /plugin package|plugin membership/);
@@ -643,8 +643,8 @@ test('updateArchiveCatalogs and checkReleaseParity enforce fail-closed tag, URL 
   assert.match(errors[0], /does not match manifest version/);
 
   // Mutating the archive sha256 in one catalog fails structural package validation.
-  const agyCatalog = path.join(dir, '.antigravity-plugin', 'marketplace.json');
-  const claudeCatalog = path.join(dir, '.claude-plugin', 'marketplace.json');
+  const agyCatalog = path.join(dir, '.antigravity-plugin', 'archive-reference.json');
+  const claudeCatalog = path.join(dir, '.claude-plugin', 'archive-reference.json');
   const agyParsed = JSON.parse(fs.readFileSync(agyCatalog, 'utf8'));
   agyParsed.plugins[0].source.sha256 = 'a'.repeat(64);
   fs.writeFileSync(agyCatalog, JSON.stringify(agyParsed, null, 2));
@@ -675,8 +675,8 @@ test('updateArchiveCatalogs verifies preparation refusal, rollback and retry, in
   // extra trailing newline) so HEAD and index cannot substitute for the actual starting bytes.
   function seedCustomFormattedPair(name) {
     const dir = makeFixture(name);
-    const agyFile = path.join(dir, '.antigravity-plugin', 'marketplace.json');
-    const claudeFile = path.join(dir, '.claude-plugin', 'marketplace.json');
+    const agyFile = path.join(dir, '.antigravity-plugin', 'archive-reference.json');
+    const claudeFile = path.join(dir, '.claude-plugin', 'archive-reference.json');
     const oldSha = '1'.repeat(64);
     const agyData = JSON.parse(fs.readFileSync(agyFile, 'utf8'));
     const claudeData = JSON.parse(fs.readFileSync(claudeFile, 'utf8'));
@@ -1032,8 +1032,8 @@ test('updateArchiveCatalogs verifies preparation refusal, rollback and retry, in
 
 test('package-plugin CLI --update-catalogs --json warns on stderr while preserving exit 0 and JSON stdout on cleanup failure', () => {
   const dir = makeFixture('cli-cleanup-warning');
-  const agyFile = path.join(dir, '.antigravity-plugin', 'marketplace.json');
-  const claudeFile = path.join(dir, '.claude-plugin', 'marketplace.json');
+  const agyFile = path.join(dir, '.antigravity-plugin', 'archive-reference.json');
+  const claudeFile = path.join(dir, '.claude-plugin', 'archive-reference.json');
   const staleSha = '2'.repeat(64);
   for (const file of [agyFile, claudeFile]) {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -1103,7 +1103,7 @@ test('package-plugin CLI --update-catalogs --json warns on stderr while preservi
       url: expectedUrl,
       sha256: built.sha256,
       fileName: built.fileName,
-      catalogs: ['.antigravity-plugin/marketplace.json', '.claude-plugin/marketplace.json'],
+      catalogs: ['.antigravity-plugin/archive-reference.json', '.claude-plugin/archive-reference.json'],
     };
 
     const parsed = JSON.parse(res.stdout);
@@ -1113,8 +1113,8 @@ test('package-plugin CLI --update-catalogs --json warns on stderr while preservi
       'CLI stdout JSON must strictly match independently built release metadata',
     );
     for (const [label, file] of [
-      ['.antigravity-plugin/marketplace.json', agyFile],
-      ['.claude-plugin/marketplace.json', claudeFile],
+      ['.antigravity-plugin/archive-reference.json', agyFile],
+      ['.claude-plugin/archive-reference.json', claudeFile],
     ]) {
       const source = JSON.parse(fs.readFileSync(file, 'utf8')).plugins[0].source;
       assert.equal(source.url, expectedUrl, `${label} plugins[0].source.url must match expected release URL`);
@@ -1132,12 +1132,12 @@ test('package-plugin CLI --update-catalogs --json warns on stderr while preservi
     assert.match(stderrLines[0], /remove .* manually/);
 
     assert.equal(
-      fs.readFileSync(path.join(remainingDir, '.antigravity-plugin_marketplace.json')).equals(agyOriginal),
+      fs.readFileSync(path.join(remainingDir, '.antigravity-plugin_archive-reference.json')).equals(agyOriginal),
       true,
       'retained Antigravity copy matches starting catalog bytes',
     );
     assert.equal(
-      fs.readFileSync(path.join(remainingDir, '.claude-plugin_marketplace.json')).equals(claudeOriginal),
+      fs.readFileSync(path.join(remainingDir, '.claude-plugin_archive-reference.json')).equals(claudeOriginal),
       true,
       'retained Claude copy matches starting catalog bytes',
     );

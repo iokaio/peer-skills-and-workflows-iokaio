@@ -19,7 +19,7 @@ const PLUGIN_FILES = [
   'hooks/codex.json',
   '.claude-plugin/plugin.json',
   '.codex-plugin/plugin.json',
-  '.claude-plugin/marketplace.json',
+  '.claude-plugin/archive-reference.json',
   '.agents/plugins/marketplace.json',
 ];
 

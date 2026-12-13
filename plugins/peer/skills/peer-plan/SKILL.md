@@ -21,7 +21,9 @@ Do not start implementation, publish or create a run solely to draft prose.
 
 ## Independent planning
 
-For paired planning, use [peer review](../peer-review/SKILL.md) with the
+Treat planner and peer recommendations as suggestions. An explicit instruction
+to plan here or to use a named peer overrides the corresponding recommendation
+for this task. For paired planning, use [peer review](../peer-review/SKILL.md) with the
 `planner` and `planning-peer` assignments resolved from the target checkout
 under [Orca configuration](../../workflow/ORCA.md#configuration). Check the
 actual host's settings. If it differs, use the configured planner for the draft

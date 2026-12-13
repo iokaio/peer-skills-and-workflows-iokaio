@@ -132,8 +132,10 @@ developer_instructions = "When an unresolved reader, purpose or scope, or a cont
 
 ## Configure
 
-[defaults.yaml](defaults.yaml) assigns named worker profiles (agent, model and
-optional effort) to plan roles and review seats. Local overrides live in
+[defaults.yaml](defaults.yaml) recommends worker profiles (agent, model and
+optional effort) for plan roles and review seats. Tell the agent which peer
+to use for a one-off change, for example “Plan with Opus at high effort.”
+Local overrides live in
 `.peer-skills-and-workflows/config.yaml` and
 `.peer-skills-and-workflows/plans/<plan>.yaml`, with optional phase sections;
 operator overrides take precedence.

@@ -59,6 +59,7 @@ export const PAYLOAD_EXCLUSIONS = [
   'tools/install-hooks.mjs',
   'tools/ioka.mjs',
   'tools/lib/ioka-orca.mjs',
+  'tools/lib/ioka-profiles.mjs',
   'tools/generate-plugin.mjs',
   'tools/package-plugin.mjs',
   'tools/check-release-pr.mjs',

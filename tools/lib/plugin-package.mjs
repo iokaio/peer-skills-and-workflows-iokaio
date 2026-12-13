@@ -119,7 +119,7 @@ export function checkPluginPackage({ sourceRoot, out }) {
       return real;
     };
     const read = (relative) => JSON.parse(fs.readFileSync(component(relative), 'utf8'));
-    const claudePath = '.claude-plugin/marketplace.json';
+    const claudePath = '.claude-plugin/archive-reference.json';
     const claude = read(claudePath);
     fields(claude, ['name', 'owner', 'plugins'], claudePath);
     fields(claude.owner, ['name'], `${claudePath}: owner`);
@@ -127,7 +127,7 @@ export function checkPluginPackage({ sourceRoot, out }) {
       typeof claude.owner.name === 'string' && claude.owner.name.trim() !== '',
       `${claudePath}: owner.name is required`,
     );
-    const antigravityPath = '.antigravity-plugin/marketplace.json';
+    const antigravityPath = '.antigravity-plugin/archive-reference.json';
     const antigravity = read(antigravityPath);
     fields(antigravity, ['name', 'plugins'], antigravityPath);
     const codexPath = '.agents/plugins/marketplace.json';

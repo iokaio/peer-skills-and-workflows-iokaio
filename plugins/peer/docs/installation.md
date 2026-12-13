@@ -1,13 +1,14 @@
 # Installation
 
 Start with [the iokaio installer](../INSTALL.md) or [Orca ADE setup](orca-ade.md).
-Use linked skills by default. The archive catalogs and release machinery are
-retained for upstream compatibility. This fork never publishes on push.
+Windows uses the local Antigravity package and linked Claude and Codex skills.
+The two upstream archive catalogs are inert `archive-reference.json` files
+for compatibility tests. This fork never publishes on push.
 
 Install the package as the `peer` plugin, or link a checkout's skills for
 development and writing-only use. Use one mode per engine. A linked `workflow`
 set and the plugin can both run successor hooks. Linked skills in
-`~/.agents/skills` also overlap with an installed Antigravity plugin. See
+`~/.agents/skills` can overlap with an installed Antigravity plugin. See
 [Overlap](#overlap).
 
 Both modes need Node.js 22 or later. The binding tools require Git 2.31 or
@@ -38,10 +39,10 @@ codex plugin add peer@peer
 agy plugin install ./plugins/peer
 ```
 
-For Claude Code use the linked installer. Its archive catalog and the Antigravity
-archive catalog still pin Corrabora releases, even when read from this Git fork.
-Do not use those catalogs to install iokaio customizations. Codex and Antigravity
-share linked skills. Avoid a packaged copy in one when links serve the other.
+For linked Claude Code use `/peer-review`. Linked Codex can display
+`peer:peer-review`. Grok and Copilot read the shared skills without successor
+hooks. On Windows use the [managed package](../INSTALL.md#windows-antigravity)
+for Antigravity and keep the shared junctions for the other agents.
 
 All catalogs package the generated `plugins/peer` payload, which contains the
 skills, workflow references and runtime tools without Git metadata. Repository
@@ -76,7 +77,7 @@ deleting a Claude test profile, run `claude auth logout` with the same
 
 For linked installations use [the fork update steps](../INSTALL.md#verify-and-update).
 For a verified iokaio Codex marketplace run `codex plugin marketplace upgrade peer`.
-For a local Antigravity plugin update the clone and rerun `agy plugin install ./plugins/peer`.
+For managed Antigravity update the clone and run `.\install.ps1 update`.
 Check the path with `agy plugin list --json`.
 
 Installed plugins contain no Git metadata. To identify the instructions actually
@@ -131,9 +132,10 @@ links install no hooks. Linked skills also appear unqualified beside the
 `peer:` ones. Check `/hooks` in Claude and Codex for successor commands from
 both sources.
 
-For **Antigravity**, both same-engine and cross-engine overlap can occur because
-Antigravity discovers both `~/.gemini/config/plugins/peer` and
-`~/.agents/skills`:
+For **Antigravity**, check discovery in a fresh session. Windows builds may
+ignore junctions under `~/.agents/skills`. The Windows installer pairs shared
+junctions with a package under `~/.gemini/config/plugins/peer` and removes
+the owned linked hook. Where the CLI follows links, check for overlap.
 
 - **Same-engine overlap:** installing the Antigravity plugin while also keeping
   linked skills in `~/.agents/skills` exposes the same skill names from both
@@ -144,7 +146,7 @@ Antigravity discovers both `~/.gemini/config/plugins/peer` and
   root conversation with each source enabled alone to establish which source
   delivered its reminder.
 - **Cross-engine overlap (Codex linked + Antigravity plugin):** linking skills
-  for Codex populates `~/.agents/skills`, which Antigravity also reads alongside
+  for Codex populates `~/.agents/skills`, which Antigravity may read alongside
   `~/.gemini/config/plugins/peer`.
 
 To keep plugins only, run `node tools/install.mjs unlink` from the linked

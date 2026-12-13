@@ -66,7 +66,7 @@ preserving existing Claude Code and Codex behavior and invariants.
   `plugins/peer` and build one deterministic, SHA-256-pinned release archive
   (`peer-v<version>.zip`) from `plugins/peer`. Point every archive-capable
   engine catalog (`.antigravity-plugin/marketplace.json`,
-  [.claude-plugin/marketplace.json](../../../.claude-plugin/marketplace.json)
+  [.claude-plugin/marketplace.json](../../../.claude-plugin/archive-reference.json)
   and future archive-capable engines such as Copilot) at that shared HTTPS
   release archive and digest, while keeping Codex's
   [.agents/plugins/marketplace.json](../../../.agents/plugins/marketplace.json)

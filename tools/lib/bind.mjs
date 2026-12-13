@@ -75,7 +75,7 @@ const SOURCE_PARTS = [
   '.codex-plugin/plugin.json',
   '.claude-plugin/plugin.json',
   '.agents/plugins/marketplace.json',
-  '.claude-plugin/marketplace.json',
+  '.claude-plugin/archive-reference.json',
   'docs/writing-guidance.md',
   'docs/guidance/adr-format.md',
   'docs/guidance/glossary-format.md',

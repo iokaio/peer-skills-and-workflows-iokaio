@@ -22,44 +22,62 @@ export function runtime(host) {
       }),
     );
     if (data.error) throw new Error(data.error.code);
-    return data.result ?? data;
+    // Skills installation returns both an outer plan and a nested result.
+    return data.plan ? data : (data.result ?? data);
   };
 }
 
-// Discovery reads each provider once. Refuse a missing capability before editing any links.
+// A missing shared recommendation does not prevent installing unrelated skills.
 export function checkCatalog(assignments, call, out) {
   const installed = new Set(call('agent', 'installed', '--environment', 'local').agents.map((a) => a.id));
   const models = new Map();
   const failures = [];
-  for (const [key, { agent, model, effort }] of Object.entries(assignments)) {
+  const warnings = [];
+  for (const [key, { agent, model, effort, assignedBy, profileFrom }] of Object.entries(assignments)) {
+    const problems = assignedBy === 'shared' && profileFrom === 'shared' ? warnings : failures;
     if (!installed.has(agent)) {
-      failures.push(key + ' missing engine ' + agent);
+      problems.push(key + ' missing engine ' + agent);
       continue;
     }
     if (!models.has(agent))
       models.set(agent, call('agent', 'models', '--environment', 'local', '--agent', agent).models);
     const item = models.get(agent).find((m) => m.id === model);
-    if (!item) failures.push(key + ' unavailable model ' + agent + ' ' + model);
+    if (!item) problems.push(key + ' unavailable model ' + agent + ' ' + model);
     else if (effort && !item.efforts?.some((e) => e.value === effort))
-      failures.push(key + ' unsupported effort ' + model + ' ' + effort);
+      problems.push(key + ' unsupported effort ' + model + ' ' + effort);
   }
   if (failures.length) throw new Error(failures.join('\n'));
-  out.info('Verified live Orca profiles for ' + [...models.keys()].join(', '));
+  for (const warning of warnings)
+    out.info('Recommendation unavailable: ' + warning + '. Specify an override before dispatch.');
+  if (!warnings.length) out.info('Verified live Orca profiles for ' + [...models.keys()].join(', '));
   return installed;
 }
 
-export function prerequisite(call, agents, out) {
+export function prerequisite(call, agents, out, { checkOnly = false } = {}) {
+  if (!agents.length) throw new Error('No installed Orca agents selected');
   const args = ['skills', 'install', '--skill', 'orchestration', '--agent', agents.join(',')];
-  const plan = call(...args, '--dry-run');
-  const ops = plan.plan.skills.find((s) => s.name === 'orchestration')?.ops;
+  const readPlan = () => call(...args, '--dry-run').plan.skills.find((s) => s.name === 'orchestration')?.ops;
+  const ops = readPlan();
   if (!ops?.length) throw new Error('No Orca orchestration installation plan');
   for (const op of ops) {
     out.info('Orca ' + op.kind + ' ' + op.path);
     if (!['keep', 'write', 'link'].includes(op.kind)) throw new Error('Resolve the Orca skill conflict before setup');
   }
+  if (checkOnly && ops.some((op) => op.kind !== 'keep'))
+    throw new Error('Missing orchestration installation. Run setup-orca -Preview.');
   return () => {
     if (ops.every((op) => op.kind === 'keep')) return;
-    if (!call(...args).executed) throw new Error('Orca did not install orchestration');
+    call(...args);
+    const after = readPlan();
+    if (
+      !after?.length ||
+      after.some((op) => op.kind !== 'keep') ||
+      ops.some((op) => !after.some((entry) => entry.path === op.path))
+    ) {
+      throw new Error(
+        'Orca did not complete orchestration installation. Inspect the remaining operations with --preview.',
+      );
+    }
   };
 }
 

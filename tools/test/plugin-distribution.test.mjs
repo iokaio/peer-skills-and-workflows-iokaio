@@ -11,12 +11,17 @@ import { workflowSourceIdentity } from '../lib/bind.mjs';
 // Distribution contract: marketplace installations must not copy the authoring
 // checkout's Git state into the bundle that Codex fingerprints for hook trust.
 const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+test('upstream archive references are not discoverable as iokaio marketplaces', () => {
+  for (const engine of ['claude', 'antigravity']) {
+    assert.equal(fs.existsSync(path.join(root, '.' + engine + '-plugin', 'marketplace.json')), false);
+  }
+});
 const read = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
 
 test('marketplaces select the generated plugin payload (Git-backed for Codex, archive-pinned for Claude and Antigravity) without repository metadata', () => {
   const codex = read('.agents/plugins/marketplace.json').plugins[0];
-  const claude = read('.claude-plugin/marketplace.json').plugins[0];
-  const antigravity = read('.antigravity-plugin/marketplace.json').plugins[0];
+  const claude = read('.claude-plugin/archive-reference.json').plugins[0];
+  const antigravity = read('.antigravity-plugin/archive-reference.json').plugins[0];
   const payload = path.resolve(root, codex.source.path);
   assert.notEqual(payload, root, 'marketplace source must exclude the authoring checkout and its Git metadata');
   assert.equal(codex.source.source, 'local');

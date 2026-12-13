@@ -44,6 +44,18 @@ paired RPs and adjudication.
 
 ## Configuration
 
+Treat shared pairings as recommendations. Follow explicit instructions to
+the agent for this task, including an authorized instruction relayed in a
+worker brief. A request to pair with a named peer changes that peer alone.
+Keep compatible unspecified fields. For a different engine, resolve its
+own supported model and effort. Use an existing profile or a temporary
+operator profile and assign it just to the requested role. For example,
+`--assign planning-peer=opus-high` replaces the suggested planning peer
+for one run. Leave shared defaults and unrelated roles unchanged. Verify
+the effective choices before dispatch. If an explicit choice cannot run,
+report it and await the operator's choice. Keep fresh sessions, independent
+reviews and approval requirements intact.
+
 Worker settings are a catalog of named **worker profiles** (unrelated to a
 target's quality profiles), each naming an agent (engine), model and optional
 effort, plus **assignments** of each role and review seat to a profile name. Several

@@ -8,6 +8,8 @@ import { runInstall } from '../install.mjs';
 import { sourceRoot } from '../lib/cli.mjs';
 import { PACKAGE_SKILLS } from '../lib/install.mjs';
 import { HOOK_RECEIPT_NAME } from '../lib/install-engines.mjs';
+import { prerequisite } from '../lib/ioka-orca.mjs';
+import { packagePlan } from '../lib/ioka-profiles.mjs';
 
 function write(file, text = '') {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -37,14 +39,16 @@ function fixture(t) {
   write(path.join(old, 'docs', 'guidance', 'codex-session-instructions.txt'), 'old sample');
   const readOrigin = (root) =>
     root === sourceRoot ? 'https://github.com/iokaio/peer-skills-and-workflows-private.git' : cloneOrigin(root);
-  const run = (...args) => runIoka(args, { host, out, readOrigin });
+  const run = (...args) => runIoka([...args, '--antigravity', 'linked'], { host, out, readOrigin });
+  const mixed = (plugin, ...args) => runIoka([...args, '--antigravity', 'packaged'], { host, out, readOrigin, plugin });
   const installOld = () => assert.equal(runInstall(['link'], { host, out, sourceRoot: old }), 0, log.join('\n'));
-  const setup = (call, ...args) => runIoka(['setup-orca', ...args], { host, out, readOrigin, call });
-  return { home, old, shared, claude, settings, receipt, hooks, run, log, installOld, setup };
+  const setup = (call, ...args) =>
+    runIoka(['setup-orca', '--antigravity', 'linked', ...args], { host, out, readOrigin, call });
+  return { home, old, shared, claude, settings, receipt, hooks, run, log, installOld, setup, mixed };
 }
 
 test('Orca setup fails closed, previews, backs up the previous installation and migrates', (t) => {
-  const { old, shared, claude, settings, home, setup, installOld } = fixture(t);
+  const { old, shared, claude, settings, home, setup, installOld, log } = fixture(t);
   installOld();
   const agents = ['codex', 'claude', 'antigravity', 'copilot', 'grok'].map((id) => ({ id }));
   const ids = [
@@ -62,16 +66,20 @@ test('Orca setup fails closed, previews, backs up the previous installation and 
     if (args[1] === 'installed') return { agents };
     if (args[1] === 'models') return { models };
     if (args.includes('--dry-run'))
-      return { plan: { skills: [{ name: 'orchestration', ops: [{ kind: 'write', path: shared }] }] } };
+      return { plan: { skills: [{ name: 'orchestration', ops: [{ kind: writes ? 'keep' : 'link', path: shared }] }] } };
     writes++;
     for (const dir of [shared, claude]) write(path.join(dir, 'orchestration', 'SKILL.md'), 'installed');
-    return { executed: true };
+    return { scope: 'global', skills: [] };
   };
   const first = models.shift();
-  assert.throws(() => setup(call), /unavailable model/);
+  assert.equal(setup(call, '--preview'), 0);
+  assert.ok(log.some((line) => line.includes('Recommendation unavailable: planner')));
+  assert.throws(() => setup(call, '--assign', 'planner=astra-high'), /unavailable model/);
+  assert.equal(setup(call, '--preview', '--profile', 'new=codex,gpt-6.2-sol,high', '--assign', 'planning-peer=new'), 0);
+  assert.ok(log.some((line) => line.startsWith('planning-peer codex gpt-6.2-sol high (assignment operator')));
   models.push(first);
   const max = first.efforts.pop();
-  assert.throws(() => setup(call), /unsupported effort/);
+  assert.throws(() => setup(call, '--assign', 'adjudicator-1=astra-max'), /unsupported effort/);
   first.efforts.push(max);
   assert.equal(setup(call, '--preview'), 0);
   assert.equal(writes, 0);
@@ -149,4 +157,107 @@ test('fresh install preserves unrelated occupants and can be repeated after reso
   fs.unlinkSync(conflict);
   assert.equal(run('install'), 0, log.join('\n'));
   assert.equal(run('install'), 0, log.join('\n'));
+});
+
+test('Orca setup checks all planned paths after a reported success', () => {
+  const call = (...args) =>
+    args.includes('--dry-run')
+      ? { plan: { skills: [{ name: 'orchestration', ops: [{ kind: 'write', path: 'unresolved' }] }] } }
+      : { executed: true };
+  assert.throws(prerequisite(call, ['codex'], { info: () => {} }), /did not complete/);
+  assert.throws(() => prerequisite(call, ['codex'], { info: () => {} }, { checkOnly: true }), /Missing orchestration/);
+});
+
+test('a verified manual Antigravity package can be adopted, refreshed and checked again', (t) => {
+  const { home } = fixture(t);
+  const source = path.join(home, 'plugins', 'peer', 'version');
+  const dest = path.join(home, '.gemini', 'config', 'plugins', 'peer');
+  const file = path.join(dest, 'version');
+  write(source, 'one');
+  write(file, 'one');
+  const plugin = (cmd, root) => {
+    if (cmd === 'list')
+      return JSON.stringify([
+        { name: 'peer', enabled: true, path: dest, hooks: ['peer-successor'], skills: PACKAGE_SKILLS },
+      ]);
+    assert.equal(cmd, 'install');
+    fs.copyFileSync(path.join(root, 'version'), file);
+  };
+  const plan = () => packagePlan({ host: { home }, sourceRoot: home, out: { info: () => {} }, plugin });
+  assert.equal(plan().ready, true);
+  plan().apply();
+  write(source, 'two');
+  assert.equal(plan().ready, false);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'one');
+  plan().apply();
+  assert.equal(plan().ready, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'two');
+});
+
+test('mixed mode removes only linked Antigravity hooks and verifies package identity before refresh', (t) => {
+  const { run, mixed, shared, claude, home, hooks, log } = fixture(t);
+  const config = path.join(home, '.gemini', 'config');
+  const settings = path.join(config, 'hooks.json');
+  const dest = path.join(config, 'plugins', 'peer');
+  write(settings, JSON.stringify({ personal: {} }));
+  for (const dir of [shared, claude]) write(path.join(dir, 'orchestration', 'SKILL.md'));
+  assert.equal(run('install'), 0);
+  const codex = fs.readFileSync(hooks, 'utf8');
+  const original = fs.readFileSync(settings, 'utf8');
+  let installs = 0;
+  const plugin = (cmd, source) => {
+    if (cmd === 'list')
+      return JSON.stringify(
+        installs
+          ? [{ name: 'peer', enabled: true, path: dest, hooks: ['peer-successor'], skills: PACKAGE_SKILLS }]
+          : [],
+      );
+    assert.equal(cmd, 'install');
+    installs++;
+    fs.cpSync(source, dest, { recursive: true });
+  };
+  assert.equal(mixed(plugin, 'install', '--preview'), 0);
+  assert.equal(fs.readFileSync(settings, 'utf8'), original);
+  assert.equal(installs, 0);
+  assert.equal(mixed(plugin, 'install'), 0, log.join('\n'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(settings)), { personal: {} });
+  assert.equal(mixed(plugin, 'doctor'), 0, log.join('\n'));
+  assert.equal(mixed(plugin, 'update'), 0);
+  assert.equal(installs, 1);
+  assert.equal(fs.readFileSync(hooks, 'utf8'), codex);
+  assert.ok(log.some((line) => line.includes('antigravity: skill loading not verified')));
+  const file = path.join(dest, 'README.md');
+  write(file, 'local edit');
+  assert.equal(mixed(plugin, 'update'), 1);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'local edit');
+});
+
+test('hooks-only removal preserves shared links and both reviewer link folders migrate safely', (t) => {
+  const { home, shared, old, installOld, run } = fixture(t);
+  installOld();
+  const names = ['grok', 'copilot'].map((engine) => path.join(home, '.' + engine, 'skills', 'peer-review'));
+  for (const dest of names) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.symlinkSync(path.join(old, 'skills', 'peer-review'), dest, 'junction');
+  }
+  assert.equal(run('migrate', '--from', old, '--preview'), 0);
+  for (const dest of names) assert.ok(fs.existsSync(dest));
+  assert.equal(run('migrate', '--from', old), 0);
+  for (const dest of names) assert.equal(fs.existsSync(dest), false);
+  assert.equal(run('unlink-hooks', '--engine', 'antigravity'), 0);
+  assert.ok(fs.existsSync(path.join(shared, 'peer-review', 'SKILL.md')));
+  assert.equal(fs.existsSync(path.join(home, '.gemini', 'config', HOOK_RECEIPT_NAME)), false);
+  assert.ok(fs.existsSync(path.join(home, '.codex', HOOK_RECEIPT_NAME)));
+});
+
+test('only unregistered Claude caches with orphan markers are advisory', (t) => {
+  const { home, run, log } = fixture(t);
+  const plugins = path.join(home, '.claude', 'plugins');
+  const registry = path.join(plugins, 'installed_plugins.json');
+  write(path.join(plugins, 'cache', 'peer', 'peer', '0.2.0', '.orphaned_at'));
+  write(registry, JSON.stringify({ plugins: { 'peer@peer': [{}] } }));
+  assert.equal(run('install', '--preview'), 1);
+  write(registry, JSON.stringify({ plugins: {} }));
+  assert.equal(run('install', '--preview'), 0);
+  assert.ok(log.some((line) => line.includes('orphaned Claude cache')));
 });

@@ -465,7 +465,7 @@ export function updateArchiveCatalogs({
     const originalBytes = Buffer.from(fsOps.readFileSync(file));
     const originalSha256 = sha256Hex(originalBytes);
     const catalog = JSON.parse(originalBytes.toString('utf8'));
-    if (relative === '.claude-plugin/marketplace.json') {
+    if (relative === '.claude-plugin/archive-reference.json') {
       catalog.plugins[0].source = { source: 'archive', url, sha256: built.sha256 };
     } else {
       catalog.plugins[0].source = { url, sha256: built.sha256 };

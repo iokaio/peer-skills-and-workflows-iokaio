@@ -6,9 +6,10 @@ on that path. An install affects other projects opened with the same profiles.
 Use separate profiles or a separate OS account if you need isolation.
 
 **For an Orca ADE agent, follow [the Orca instructions](docs/orca-ade.md).**
-Use the linked installation for Codex, Claude Code and Antigravity. It supplies
-the 17 skills, workflow files, runtime tools and successor hooks. Installing
-a second copy of the `peer` plugin can duplicate skills and hook execution.
+Codex and Claude Code use links. On Windows the installer uses the local
+`plugins/peer` package for Antigravity because its CLI can skip junctions.
+On other hosts Antigravity defaults to links. Use one mode per engine.
+Copilot and Grok use the shared Codex skills and get no successor hooks.
 
 ## Start here
 
@@ -48,6 +49,29 @@ Orca orchestration for the selected engines and verifies the linked skills.
 Keep backups local. If needed, use the manifest to restore original links and
 reconcile settings with subsequent edits. It never modifies hook trust.
 The ordinary doctor runs offline. Live checks require the local Orca runtime.
+Missing recommendations produce warnings. Override them in the task prompt
+before dispatch. To check a one-off override, run
+`.\install.ps1 doctor -Live -Assign 'planning-peer=opus-high'`. Define a
+temporary profile with `-WorkerProfile 'guest=agent,model,effort'` and use
+`-Assign 'planning-peer=guest'`. Node accepts repeated `--profile` and
+`--assign` options. Explicit unavailable choices fail live validation.
+
+### Windows Antigravity
+
+Keep `agy` on PATH. The installer checks the full package contents and
+`agy plugin list --json`. It removes only owned Antigravity linked hooks.
+To do that separately, run `.\install.ps1 unlink-hooks -Engine antigravity -Preview`,
+then repeat without `-Preview`. Shared links stay intact. The Node equivalent
+is `node tools/ioka.mjs unlink-hooks --engine antigravity`.
+
+An exact manual package is accepted. Run `update` to record its fingerprint.
+If an older manual copy has no receipt, first verify its source and preserve
+any local edits. For a confirmed disposable iokaio copy, run
+`agy plugin install ./plugins/peer` once from this clone, then `update`.
+Subsequent updates refresh an unchanged managed package automatically.
+Use `-Antigravity linked` or `-Antigravity packaged` (`--antigravity` in Node)
+consistently to override the platform choice. Remove a verified package with
+`agy plugin uninstall peer` before switching back to linked mode.
 
 ## Replace an original installation
 
@@ -68,9 +92,10 @@ The ordinary doctor runs offline. Live checks require the local Orca runtime.
    | Claude Code | `claude plugin uninstall peer@peer` | `claude plugin marketplace remove peer --scope user` |
    | Antigravity | `agy plugin uninstall peer` | No marketplace step |
 
-   The wrapper flags nonempty standard plugin caches for review. It never
-   deletes a cache. If the origin is unclear, or a cache remains after removal,
-   resolve that engine's installation through its manager before proceeding.
+   The wrapper never deletes a cache. Claude versions marked `.orphaned_at`
+   with no registration in `installed_plugins.json` produce a warning.
+   Restart sessions still holding the old plugin. Resolve other conflicts
+   through the plugin manager before proceeding.
 3. For existing linked skills, use the original checkout path shown by `doctor`.
    This example uses the original Windows clone on the iokaio workstation.
 
@@ -86,6 +111,8 @@ The ordinary doctor runs offline. Live checks require the local Orca runtime.
    Migration verifies the original Git remote, checks destinations and previews
    hook changes before writing. It retargets matching links and replaces exact
    installer-owned hooks using their receipts. It also installs missing skills.
+   After checking the shared links it removes confirmed old junctions in
+   `~/.copilot/skills` and `~/.grok/skills`. Unknown copies are preserved.
    No code runs from the old clone. Unknown directories, edited hooks or other
    owners need inspection. Never force-delete a skills directory. If interrupted,
    correct the reported issue and rerun the same migration. Each link and hook
@@ -105,7 +132,8 @@ The ordinary doctor runs offline. Live checks require the local Orca runtime.
 - To update a clean clone, run `git pull --ff-only`, then `.\install.ps1 update`
   and `.\install.ps1 doctor`. Update rechecks the current checkout and repairs
   its installation. It never fetches, resets local changes or publishes.
-- To remove this linked installation, run `node tools/install.mjs unlink` from
+- To remove a packaged Antigravity installation, run `agy plugin uninstall peer`.
+  To remove this linked installation, run `node tools/install.mjs unlink` from
   this fork. For recovery, restore the prior links from the known previous
   checkout or reinstall the recorded plugin through its manager. Reconcile
   settings with backups, preserving later edits.

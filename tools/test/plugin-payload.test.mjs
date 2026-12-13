@@ -98,8 +98,8 @@ test('package validation rejects a runtime reference omitted from an otherwise c
   for (const part of PAYLOAD_PARTS) fs.cpSync(path.join(root, part), path.join(source, part), { recursive: true });
   for (const catalog of [
     '.agents/plugins/marketplace.json',
-    '.antigravity-plugin/marketplace.json',
-    '.claude-plugin/marketplace.json',
+    '.antigravity-plugin/archive-reference.json',
+    '.claude-plugin/archive-reference.json',
   ]) {
     const destination = path.join(source, catalog);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -136,8 +136,8 @@ test('runtime reference traversal rejects an aliased target before reading it', 
   for (const part of PAYLOAD_PARTS) fs.cpSync(path.join(root, part), path.join(source, part), { recursive: true });
   for (const catalog of [
     '.agents/plugins/marketplace.json',
-    '.antigravity-plugin/marketplace.json',
-    '.claude-plugin/marketplace.json',
+    '.antigravity-plugin/archive-reference.json',
+    '.claude-plugin/archive-reference.json',
   ]) {
     const destination = path.join(source, catalog);
     fs.mkdirSync(path.dirname(destination), { recursive: true });

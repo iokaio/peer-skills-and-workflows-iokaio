@@ -47,10 +47,22 @@ function write(snapshot, value) {
   const temp = `${snapshot.file}.${crypto.randomUUID()}.tmp`;
   try {
     fs.writeFileSync(temp, encode(value), { flag: 'wx', mode: snapshot.mode ?? 0o600 });
-    unchanged(snapshot);
-    if (snapshot.bytes === null)
-      fs.linkSync(temp, snapshot.file); // refuses a concurrent creation
-    else fs.renameSync(temp, snapshot.file);
+    for (let attempt = 0; ; attempt++) {
+      unchanged(snapshot);
+      if (snapshot.bytes === null) {
+        fs.linkSync(temp, snapshot.file); // refuses a concurrent creation
+        break;
+      }
+      try {
+        fs.renameSync(temp, snapshot.file);
+        break;
+      } catch (error) {
+        // A Windows reader can temporarily prevent replacement. Recheck
+        // the original snapshot after each wait so outside edits survive.
+        if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || attempt >= 5) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * 2 ** attempt);
+      }
+    }
   } finally {
     if (fs.existsSync(temp)) fs.unlinkSync(temp);
   }
@@ -178,7 +190,18 @@ const antigravityHooks = {
   },
 };
 
-function one({ action, sourceRoot, scope, skillScope, executable, platform, out, replaceFrom, preview }) {
+function one({
+  action,
+  sourceRoot,
+  scope,
+  skillScope,
+  executable,
+  platform,
+  out,
+  replaceFrom,
+  preview,
+  switchingPackage,
+}) {
   const format = scope.engine === 'antigravity' ? antigravityHooks : groupedHooks;
   const receiptFile = scope.receiptFile;
   if (typeof receiptFile !== 'string' || receiptFile === '') {
@@ -209,6 +232,8 @@ function one({ action, sourceRoot, scope, skillScope, executable, platform, out,
   // An uninstall with nothing registered must neither create directories nor
   // adopt pre-existing configuration as its own.
   if (action === 'unlink' && read(receiptFile).bytes === null) {
+    if (switchingPackage && Object.hasOwn(read(scope.file).value, 'peer-successor'))
+      throw new Error(`${scope.file}: unowned peer-successor hook preserved for review`);
     out.info(`hooks kept ${scope.file} (no installer-owned entries)`);
     return;
   }
@@ -230,6 +255,7 @@ function one({ action, sourceRoot, scope, skillScope, executable, platform, out,
     const { config, receiptSnapshot, receipt } = inspect();
     if (receipt && receipt.sourceRoot !== sourceRoot && receipt.sourceRoot !== replaceFrom) {
       if (action === 'unlink') {
+        if (switchingPackage) throw new Error(`hooks belong to ${receipt.sourceRoot}`);
         out.info(`hooks kept ${scope.file} (owned by ${receipt.sourceRoot})`);
         return;
       }
@@ -260,6 +286,12 @@ function one({ action, sourceRoot, scope, skillScope, executable, platform, out,
       if (unowned) throw new Error(`${scope.file}: unowned hooks still reference ${oldHelper}; preserved for review`);
     }
     if (action === 'unlink') {
+      if (switchingPackage && Object.hasOwn(updated, 'peer-successor'))
+        throw new Error(`${scope.file}: unowned peer-successor hook preserved for review`);
+      if (preview) {
+        out.info(`Would remove owned hooks from ${scope.file}`);
+        return;
+      }
       if (config.bytes !== null) write(config, updated);
       unchanged(receiptSnapshot);
       fs.unlinkSync(receiptFile);
@@ -311,8 +343,9 @@ export function supportHooks({
   executable = process.execPath,
   replaceFrom,
   preview = false,
+  switchingPackage = false,
 }) {
-  if ((preview || replaceFrom) && action !== 'link') throw new Error('migration and preview require link');
+  if ((preview || replaceFrom) && action === 'check') throw new Error('migration and preview require link or unlink');
   if (!['link', 'check', 'unlink'].includes(action)) throw new Error(`unknown support hook action '${action}'`);
   if (!selected(sets)) return true;
   if (action === 'link' || action === 'check') {
@@ -334,6 +367,7 @@ export function supportHooks({
         platform: host.platform,
         replaceFrom,
         preview,
+        switchingPackage,
         out,
       });
     } catch (error) {

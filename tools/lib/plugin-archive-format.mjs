@@ -11,8 +11,8 @@ export const SEMVER =
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 export const ARCHIVE_CATALOGS = Object.freeze([
-  '.antigravity-plugin/marketplace.json',
-  '.claude-plugin/marketplace.json',
+  '.antigravity-plugin/archive-reference.json',
+  '.claude-plugin/archive-reference.json',
 ]);
 
 export const VERSIONED_MANIFESTS = Object.freeze(['.antigravity-plugin/plugin.json', '.claude-plugin/plugin.json']);

@@ -21,8 +21,8 @@ test('root catalogs and payload follow the hybrid release-archive and Git-backed
   const claude = read(`${payload}/.claude-plugin/plugin.json`);
   const antigravity = read(`${payload}/.antigravity-plugin/plugin.json`);
   const codexCatalog = read('.agents/plugins/marketplace.json');
-  const claudeCatalog = read('.claude-plugin/marketplace.json');
-  const antigravityCatalog = read('.antigravity-plugin/marketplace.json');
+  const claudeCatalog = read('.claude-plugin/archive-reference.json');
+  const antigravityCatalog = read('.antigravity-plugin/archive-reference.json');
   for (const value of [codex, claude, antigravity, codexCatalog, claudeCatalog, antigravityCatalog]) {
     assert.equal(value.name, 'peer');
   }
@@ -95,16 +95,16 @@ test('the offline gate validates the native package and rejects drift', async (t
     escapingHooks: edit('plugins/peer/.codex-plugin/plugin.json', (v) => {
       v.hooks = './../hooks/codex.json';
     }),
-    catalogSource: edit('.claude-plugin/marketplace.json', (v) => {
+    catalogSource: edit('.claude-plugin/archive-reference.json', (v) => {
       v.plugins[0].source = './';
     }),
-    archiveUrlMismatch: edit('.antigravity-plugin/marketplace.json', (v) => {
+    archiveUrlMismatch: edit('.antigravity-plugin/archive-reference.json', (v) => {
       v.plugins[0].source.url = archiveReleaseUrl('9.9.9');
     }),
-    archiveShaMismatch: edit('.antigravity-plugin/marketplace.json', (v) => {
+    archiveShaMismatch: edit('.antigravity-plugin/archive-reference.json', (v) => {
       v.plugins[0].source.sha256 = 'f'.repeat(64);
     }),
-    archiveHttpUrl: edit('.claude-plugin/marketplace.json', (v) => {
+    archiveHttpUrl: edit('.claude-plugin/archive-reference.json', (v) => {
       v.plugins[0].source.url = v.plugins[0].source.url.replace(/^https:/, 'http:');
     }),
     antigravityMissingVersion: edit('plugins/peer/.antigravity-plugin/plugin.json', (v) => {

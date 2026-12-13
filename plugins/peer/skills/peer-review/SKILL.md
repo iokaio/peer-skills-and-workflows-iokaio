@@ -71,7 +71,10 @@ under that guide without taking another coordinator's ownership.
 Resolve the companion's engine, model and effort per field in this order
 (same-engine review is valid):
 
-1. **Explicit operator choices** apply to whichever fields the operator named.
+1. **Explicit instructions to the agent** override recommended pairings for
+   this task. Apply each choice to the named participant and fields only.
+   Honor a request to use the current host. Include authorized instructions
+   passed through the coordinator. No configuration edit is required.
 2. Resolve the target checkout with `node tools/resolve.mjs --repo <checkout>`
    from this skill's real package root. Include any active plan and phase.
    For implementation use `implementation-peer`, for planning use `planning-peer`,
