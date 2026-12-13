@@ -1610,7 +1610,9 @@ export function sourceIdentity(checkout, source) {
     }
     const gitPath = relativeLookup(owner, gitAbsolute);
     const blob = readSource(located, () => run(['hash-object', '--no-filters', '--', located]).trim());
-    const linkBlob = link ? run(['hash-object', '--stdin'], { input: link.target }).trim() : null;
+    // Keep the native readlink target in the manifest. Git for Windows stores
+    // forward slashes in the blob. On POSIX a backslash is a literal byte.
+    const linkBlob = link ? run(['hash-object', '--stdin'], { input: toPosix(link.target) }).trim() : null;
     const staged = run(['ls-files', '-s', '-z', '--', `:(top,literal)${gitPath}`])
       .split('\0')
       .find((record) => record.slice(record.indexOf('\t') + 1) === gitPath);

@@ -273,7 +273,7 @@ test('file aliases cannot reintroduce Git administrative content into directory 
   assert.equal(before[2].files, 1, 'the copied workflow counts only content actually hashed');
   const direct = sourceIdentity(dir, 'tools/administrative-alias');
   assert.equal(direct.kind, 'excluded');
-  assert.equal(direct.link.target, '../.git/alias-content');
+  assert.equal(direct.link.target, path.join('..', '.git', 'alias-content'));
   fs.writeFileSync(administrative, 'admin after');
   const adminChanged = identities();
   for (let i = 0; i < before.length; i++)

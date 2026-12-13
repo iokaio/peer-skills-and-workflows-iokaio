@@ -294,7 +294,7 @@ test('a source keeps its lookup identity through links: retarget, replacement, r
   const recorded = sourceManifest(dir, ['AGENTS.md', 'docs-link', 'docs']);
   const agents = recorded.sources[0];
   assert.equal(agents.path, 'AGENTS.md', 'the lookup path is recorded, not the target');
-  assert.deepEqual(agents.link, { target: 'policy/a.txt' });
+  assert.deepEqual(agents.link, { target: path.join('policy', 'a.txt') });
   assert.equal(agents.resolved, 'policy/a.txt');
   assert.equal(agents.state, 'tracked');
   assert.equal(agents.modified, false, 'the committed link is unmodified');
@@ -332,7 +332,7 @@ test('a source keeps its lookup identity through links: retarget, replacement, r
   fs.symlinkSync('policy/gone.txt', path.join(dir, 'AGENTS.md'));
   const broken = sourceManifest(dir, ['AGENTS.md']).sources[0];
   assert.equal(broken.kind, 'missing');
-  assert.deepEqual(broken.link, { target: 'policy/gone.txt' });
+  assert.deepEqual(broken.link, { target: path.join('policy', 'gone.txt') });
   assert.ok(
     compareManifests(recorded, { sources: [broken] }).missing.includes('AGENTS.md'),
     'a broken link is a missing source',
@@ -458,7 +458,7 @@ test('a file beneath a directory alias is classified at the location its ancesto
   );
   assert.deepEqual(
     [leafLink.path, leafLink.state, leafLink.link, leafLink.resolved],
-    ['GUIDE.md', 'tracked', { target: 'policy-a/guidance.md' }, 'policy-a/guidance.md'],
+    ['GUIDE.md', 'tracked', { target: path.join('policy-a', 'guidance.md') }, 'policy-a/guidance.md'],
   );
   assert.equal(leafLink.linkBlob, leafLink.headBlob, 'a direct link still compares what Git stores');
   assert.equal(leafLink.indexBlob, leafLink.linkBlob);
@@ -692,7 +692,7 @@ test('Git-visible links retain working target/type and followed content without 
     'v2/a': 'two',
   });
   const link = path.join(dir, 'docs', 'current');
-  fs.symlinkSync('../v1', link);
+  fs.symlinkSync('../v1', link, 'dir');
   fs.symlinkSync('../target.md', path.join(dir, 'docs', 'file-link'));
   git(dir, 'add', 'docs');
   // docs is not a workflow part; exercise the same member through tools too.
@@ -702,7 +702,7 @@ test('Git-visible links retain working target/type and followed content without 
   const baseline = manifest();
   const replace = (target) => {
     fs.unlinkSync(current);
-    fs.symlinkSync(target, current);
+    fs.symlinkSync(target, current, 'dir');
   };
   replace('../v2');
   const unstaged = manifest();
@@ -723,7 +723,7 @@ test('Git-visible links retain working target/type and followed content without 
   const absent = manifest();
   assert.equal(absent.complete, true);
   assert.notEqual(absent.sources[0].digest, dangling.sources[0].digest);
-  fs.symlinkSync('../absent-one', current);
+  fs.symlinkSync('../absent-one', current, 'dir');
   fs.mkdirSync(path.join(dir, 'absent-one'));
   assert.notEqual(manifest().sources[0].digest, dangling.sources[0].digest, 'target type changes participate');
   const beforeContent = manifest();

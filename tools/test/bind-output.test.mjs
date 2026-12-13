@@ -166,6 +166,9 @@ test('output protection resolves owning linked-child administration and refuses 
   assert.deepEqual(fs.readFileSync(excludeFile(child)), before);
   const marker = path.join(child, '.git');
   const original = fs.readFileSync(marker);
+  // Git for Windows hides the worktree marker. Replace the disposable
+  // fixture file because opening a hidden file for truncation fails.
+  if (process.platform === 'win32') fs.unlinkSync(marker);
   fs.writeFileSync(marker, 'gitdir: /nonexistent/agent-workflow-output-test\n');
   const invalid = run('sources', '--repo', dir, '--out', path.join(child, 'POLICY.md'), 'README.md');
   assert.equal(invalid.status, 1);

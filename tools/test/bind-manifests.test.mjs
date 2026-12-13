@@ -353,14 +353,13 @@ test("a link loop among recorded sources is that entry's unreadable result; read
   const dir = repository('loops', { 'README.md': '# P\n', 'docs/a.md': 'a\n' });
   fs.symlinkSync('loop.md', path.join(dir, 'loop.md'));
   fs.mkdirSync(path.join(dir, 'ring'));
-  fs.symlinkSync('../ring', path.join(dir, 'ring', 'self'), 'dir');
+  // Use a real cycle. A finite path through a link to its parent depends on
+  // the host's link traversal limit and can legitimately resolve on Windows.
+  fs.symlinkSync('self', path.join(dir, 'ring', 'self'), 'dir');
   const leaf = sourceIdentity(dir, 'loop.md');
   assert.deepEqual([leaf.path, leaf.kind, leaf.error], ['loop.md', 'unreadable', 'ELOOP']);
   assert.deepEqual(leaf.link, { target: 'loop.md' }, 'the link metadata is kept');
-  const ancestor = sourceIdentity(
-    dir,
-    'ring/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/self/x.md',
-  );
+  const ancestor = sourceIdentity(dir, 'ring/self/x.md');
   assert.deepEqual(
     [ancestor.kind, ancestor.error],
     ['unreadable', 'ELOOP'],
