@@ -1,9 +1,8 @@
 # Installation
 
-This fork is for personal use on iokaio projects. Use the linked checkout for
-local customizations. The marketplace and release instructions below describe
-upstream distribution. This fork only permits a manually triggered release
-workflow and never publishes on push.
+Start with [the iokaio installer](../INSTALL.md) or [Orca ADE setup](orca-ade.md).
+Use linked skills by default. The archive catalogs and release machinery are
+retained for upstream compatibility. This fork never publishes on push.
 
 Install the package as the `peer` plugin, or link a checkout's skills for
 development and writing-only use. Use one mode per engine. A linked `workflow`
@@ -25,46 +24,24 @@ by the hook with `node -e "require('node:sqlite')"`.
 
 ## Plugin
 
-The repository distributes one generated payload (`plugins/peer`) in a hybrid
-model matched to what each engine's marketplace supports:
-
-- **Claude Code** (`.claude-plugin/marketplace.json`) and **Antigravity**
-  (`.antigravity-plugin/marketplace.json`) consume the deterministic,
-  SHA-256-pinned GitHub Release archive (`peer-v<version>.zip`) built from
-  `plugins/peer`.
-- **Codex** (`.agents/plugins/marketplace.json`) selects the Git-backed
-  `./plugins/peer` payload directly (archive marketplace sources are not used
-  for Codex here).
+For an explicitly requested packaged install, use only a source verified to
+belong to this fork. Resolve [overlap](#overlap) and any old marketplace of
+the same name first. Run `node tools/generate-plugin.mjs --check` from the
+authoring checkout to verify the committed payload.
 
 ```sh
-claude plugin marketplace add https://github.com/corrabora/peer-skills-and-workflows.git
-claude plugin install peer@peer
-
-codex plugin marketplace add https://github.com/corrabora/peer-skills-and-workflows.git
+# Codex uses the fork's Git-backed plugins/peer payload
+codex plugin marketplace add https://github.com/iokaio/peer-skills-and-workflows.git
 codex plugin add peer@peer
 
-# Antigravity: install from a cloned checkout's generated payload
-git clone https://github.com/corrabora/peer-skills-and-workflows.git
-cd peer-skills-and-workflows
+# Antigravity uses the local payload from the fork checkout
 agy plugin install ./plugins/peer
 ```
 
-For Antigravity, you can also install from a downloaded GitHub Release archive
-instead of cloning the repository. Download `peer-v<version>.zip` and
-`SHA256SUMS` from the release, verify the digest, unpack the archive and
-install the unpacked `./peer` directory:
-
-```sh
-shasum -a 256 -c SHA256SUMS          # or: sha256sum -c SHA256SUMS (Linux)
-unzip peer-v<version>.zip
-agy plugin install ./peer
-```
-
-`.antigravity-plugin/marketplace.json` pins the exact release archive HTTPS URL
-and `sha256` digest for catalog validation (`agy plugin validate`) and
-preconfigured Antigravity marketplaces. Tested `agy` (`1.5.23`) does not
-provide a `marketplace add` subcommand for registering a third-party
-marketplace from the CLI.
+For Claude Code use the linked installer. Its archive catalog and the Antigravity
+archive catalog still pin Corrabora releases, even when read from this Git fork.
+Do not use those catalogs to install iokaio customizations. Codex and Antigravity
+share linked skills. Avoid a packaged copy in one when links serve the other.
 
 All catalogs package the generated `plugins/peer` payload, which contains the
 skills, workflow references and runtime tools without Git metadata. Repository
@@ -73,7 +50,7 @@ and invalidate Codex hook approval. Linked development installations still use
 the authoring checkout. Run authoring and verification commands from that
 checkout; onward links in the packaged README and this installation guide to
 tests, quality profiles and authoring documentation refer to the
-[source repository](https://github.com/corrabora/peer-skills-and-workflows).
+[source repository](https://github.com/iokaio/peer-skills-and-workflows).
 
 Start a new session after installing or updating. Select a packaged skill as
 `/peer:<skill>` in Claude Code, `$peer:<skill>` in Codex, or by skill name in
@@ -97,32 +74,10 @@ deleting a Claude test profile, run `claude auth logout` with the same
 
 ### Update
 
-For **Claude Code** and **Antigravity**, releases are versioned with semver
-(`v<version>`): the release workflow publishes `peer-v<version>.zip` and
-`SHA256SUMS` as GitHub Release assets automatically when a release PR merges to
-`main`, and both archive-backed catalogs pin that exact HTTPS URL and `sha256`
-digest. **Codex** continues using unversioned commit-based updates from
-`./plugins/peer`.
-
-For Claude Code, third-party marketplaces have automatic updates off by
-default. When enabled for `peer`, an interactive session checks after its
-first message with a random delay of up to ten minutes. With `version` declared
-in `.claude-plugin/plugin.json`, bumping `version` identifies a new release for
-Claude Code; an already running session keeps its loaded copy until reload or a
-new launch. See Claude's
-[update behavior](https://code.claude.com/docs/en/plugins/loading#versions-and-updates).
-Codex has an automatic marketplace-upgrade task, but its timing has not been
-established by this package's tests; do not rely on a push immediately updating
-users. Its [marketplace commands](https://learn.chatgpt.com/docs/developer-commands#codex-plugin-marketplace)
-provide the explicit refresh below. For Antigravity, re-running
-`agy plugin install <dir>` replaces `~/.gemini/config/plugins/peer` in place;
-start a new session after updating.
-
-| Step | Claude Code | Codex | Antigravity |
-| --- | --- | --- | --- |
-| Refresh the marketplace | `claude plugin marketplace update peer` | `codex plugin marketplace upgrade peer` | pull checkout or download `peer-v<version>.zip` from GitHub Releases and verify `SHA256SUMS` |
-| Refresh the installed plugin | `claude plugin update peer@peer` | done by the marketplace upgrade | `agy plugin install ./plugins/peer` (or unpacked `./peer`; replaces existing copy in place) |
-| Identify the installed copy | `version` and `installPath` in `claude plugin list --json` | `workflowSource` from the inspection below; `local` is not a commit ID | `version` and `path` in `agy plugin list --json`, plus `workflowSource` below |
+For linked installations use [the fork update steps](../INSTALL.md#verify-and-update).
+For a verified iokaio Codex marketplace run `codex plugin marketplace upgrade peer`.
+For a local Antigravity plugin update the clone and rerun `agy plugin install ./plugins/peer`.
+Check the path with `agy plugin list --json`.
 
 Installed plugins contain no Git metadata. To identify the instructions actually
 loaded, use Claude's `installPath`,
@@ -153,37 +108,10 @@ checkout reports its workflow source as changed: run `bind-agent-workflow` to
 refresh the binding. Recorded paths of active succession chains are kept for
 recovery, not rewritten.
 
-### Cutting a release (maintainers)
+### Releases
 
-1. Bump the matching semver `version` in `.antigravity-plugin/plugin.json` and
-   `.claude-plugin/plugin.json` (keep `.codex-plugin/plugin.json` unversioned).
-2. Regenerate the payload with `node tools/generate-plugin.mjs`.
-3. Update both archive-backed catalogs from the deterministic archive digest:
-   `node tools/package-plugin.mjs --update-catalogs`.
-4. Verify locally with `node tools/verify.mjs` and
-   `node tools/package-plugin.mjs --check-release`.
-5. Open a PR to `main`: the read-only merge gate (`contents: read`) checks
-   watched release paths with `node tools/check-release-pr.mjs`. When a
-   catalog or versioned manifest changes, it rejects a changed digest reusing
-   the immediate base pin URL, runs a read-only hosted GitHub Release asset
-   lookup via `gh api` (using `GH_TOKEN` / `gh` authentication), lets
-   confirmed HTTP 404 absence continue to exact rebuilt-archive `sha256`
-   parity, and fails closed on any published digest mismatch, published
-   release without a verifiable matching asset, or indeterminate lookup. After
-   merge, the release workflow verifies the event commit checked out on `main`,
-   confirms release absence and tag lineage, builds `peer-v<version>.zip` and
-   `SHA256SUMS`, creates tag `v<version>` and publishes the GitHub Release
-   assets automatically.
-
-Publication always uses the event commit checked out by that workflow run on
-`main`. Retrying a failed run re-executes on its original event commit. By
-contrast, a later run started on an advanced `main` (for example a subsequent
-push or manual dispatch after payload edits change the rebuilt archive digest)
-stops on digest parity and publishes nothing rather than uploading a mismatched
-archive. Recover by opening a new release PR that bumps the matching semver
-`version` in `.antigravity-plugin/plugin.json` and `.claude-plugin/plugin.json`,
-regenerates `plugins/peer` and regenerates both archive-backed catalogs with
-`node tools/package-plugin.mjs --update-catalogs`.
+Personal installations need no release. Do not run publication workflows or
+open upstream PRs for iokaio changes.
 
 ### Disable and remove
 

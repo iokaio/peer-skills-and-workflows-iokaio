@@ -46,6 +46,7 @@ export function runInstall(
     hasOwnedLink,
     canonicalPath,
     executable = process.execPath,
+    replaceFrom,
   } = {},
 ) {
   const { validEngines, usageLine } = formatUsage(descriptors);
@@ -136,6 +137,7 @@ export function runInstall(
     hookScopes,
     descriptors,
     executable,
+    replaceFrom,
     out,
   };
 

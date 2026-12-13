@@ -26,7 +26,7 @@ jobs:
           package-manager-cache: false
       - name: Exercise Windows skill runs and certification with fake engines
         run: >-
-          node --test tests/skills/test/engines.test.mjs tests/skills/test/run.test.mjs
+          node --test tools/test/ioka.test.mjs tests/skills/test/engines.test.mjs tests/skills/test/run.test.mjs
           tests/skills/test/report.test.mjs tests/skills/test/regrade.test.mjs
           tests/skills/test/reinspect.test.mjs
   gate:

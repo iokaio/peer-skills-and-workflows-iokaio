@@ -329,7 +329,7 @@ export function removeLink(dest, platform, ops = fs) {
  * filesystem errors throw. `SKILL_SETS` describes `sets` and its unknown-name
  * throw.
  */
-export function link({ sourceRoot, scopes, sets, platform = process.platform, out }) {
+export function link({ sourceRoot, scopes, sets, platform = process.platform, out, replaceFrom }) {
   let ok = true;
   for (const { dir } of scopes) {
     fs.mkdirSync(dir, { recursive: true });
@@ -340,7 +340,8 @@ export function link({ sourceRoot, scopes, sets, platform = process.platform, ou
         out.info(`ok      ${dest}`);
         continue;
       }
-      if (staleSkillLink(dest, skill, platform)) {
+      const migrating = replaceFrom && isOwnedLink(dest, path.join(replaceFrom, 'skills', skill), platform);
+      if (migrating || staleSkillLink(dest, skill, platform)) {
         const problem = unusable(path.join(expected, 'SKILL.md'), 'SKILL.md');
         if (problem) {
           out.error(`skipped ${dest}: replacement ${expected}: ${problem}`);
@@ -348,8 +349,13 @@ export function link({ sourceRoot, scopes, sets, platform = process.platform, ou
           continue;
         }
         removeLink(dest, platform);
-        fs.symlinkSync(expected, dest, linkType(platform));
-        out.info(`relinked ${dest} -> ${expected} (previous target missing)`);
+        try {
+          fs.symlinkSync(expected, dest, linkType(platform));
+        } catch (error) {
+          if (migrating) fs.symlinkSync(path.join(replaceFrom, 'skills', skill), dest, linkType(platform));
+          throw error;
+        }
+        out.info(`relinked ${dest} -> ${expected} (${migrating ? 'migrated' : 'previous target missing'})`);
         continue;
       }
       const found = occupant(dest);
@@ -367,15 +373,16 @@ export function link({ sourceRoot, scopes, sets, platform = process.platform, ou
 }
 
 /** Shared target enumeration for unlink preflight and removal. */
-function unlinkTargets({ sourceRoot, scopes, sets }) {
+function unlinkTargets({ sourceRoot, scopes, sets, platform }) {
+  const p = pathFor(platform);
   const targets = [];
   for (const { dir } of scopes) {
     for (const { skill } of selected(sets, false)) {
       targets.push({
         dir,
         skill,
-        dest: path.join(dir, skill),
-        expected: path.join(sourceRoot, 'skills', skill),
+        dest: p.join(dir, skill),
+        expected: p.join(sourceRoot, 'skills', skill),
       });
     }
   }
@@ -390,7 +397,7 @@ export function ownedLinksForUnlink({
   platform = process.platform,
   hasOwnedLink = isOwnedLink,
 }) {
-  return unlinkTargets({ sourceRoot, scopes, sets })
+  return unlinkTargets({ sourceRoot, scopes, sets, platform })
     .filter(({ dest, expected }) => hasOwnedLink(dest, expected, platform))
     .map(({ dir, skill, dest }) => ({ dir, skill, dest }));
 }
@@ -403,7 +410,7 @@ export function ownedLinksForUnlink({
  * unknown-name throw.
  */
 export function unlink({ sourceRoot, scopes, sets, platform = process.platform, out }) {
-  for (const { dest, expected } of unlinkTargets({ sourceRoot, scopes, sets })) {
+  for (const { dest, expected } of unlinkTargets({ sourceRoot, scopes, sets, platform })) {
     if (isOwnedLink(dest, expected, platform)) {
       removeLink(dest, platform);
       out.info(`removed ${dest}`);

@@ -178,7 +178,7 @@ const antigravityHooks = {
   },
 };
 
-function one({ action, sourceRoot, scope, skillScope, executable, platform, out }) {
+function one({ action, sourceRoot, scope, skillScope, executable, platform, out, replaceFrom, preview }) {
   const format = scope.engine === 'antigravity' ? antigravityHooks : groupedHooks;
   const receiptFile = scope.receiptFile;
   if (typeof receiptFile !== 'string' || receiptFile === '') {
@@ -213,18 +213,22 @@ function one({ action, sourceRoot, scope, skillScope, executable, platform, out 
     return;
   }
   if (
+    !preview &&
     action === 'link' &&
     !isOwnedLink(path.join(skillScope.dir, 'successor'), path.join(sourceRoot, 'skills', 'successor'), platform)
   ) {
     throw new Error(`successor is not this checkout's installed link in ${skillScope.dir}; hooks left alone`);
   }
-  fs.mkdirSync(path.dirname(scope.file), { recursive: true });
-  fs.mkdirSync(path.dirname(receiptFile), { recursive: true });
   const lock = `${receiptFile}.lock`;
-  const fd = fs.openSync(lock, 'wx', 0o600);
+  let fd;
+  if (!preview) {
+    fs.mkdirSync(path.dirname(scope.file), { recursive: true });
+    fs.mkdirSync(path.dirname(receiptFile), { recursive: true });
+    fd = fs.openSync(lock, 'wx', 0o600);
+  }
   try {
     const { config, receiptSnapshot, receipt } = inspect();
-    if (receipt && receipt.sourceRoot !== sourceRoot) {
+    if (receipt && receipt.sourceRoot !== sourceRoot && receipt.sourceRoot !== replaceFrom) {
       if (action === 'unlink') {
         out.info(`hooks kept ${scope.file} (owned by ${receipt.sourceRoot})`);
         return;
@@ -246,6 +250,15 @@ function one({ action, sourceRoot, scope, skillScope, executable, platform, out 
       else obsolete[entryKey] = definition;
     }
     format.removeOwned(updated, obsolete);
+    if (replaceFrom) {
+      const oldHelper = path.join(replaceFrom, 'tools', 'successor.mjs');
+      const unowned = Object.values(updated.hooks ?? {}).some(
+        (groups) =>
+          Array.isArray(groups) &&
+          groups.some((group) => group.hooks?.some((hook) => hook.command?.includes(oldHelper))),
+      );
+      if (unowned) throw new Error(`${scope.file}: unowned hooks still reference ${oldHelper}; preserved for review`);
+    }
     if (action === 'unlink') {
       if (config.bytes !== null) write(config, updated);
       unchanged(receiptSnapshot);
@@ -266,6 +279,7 @@ function one({ action, sourceRoot, scope, skillScope, executable, platform, out 
       format.add(updated, entryKey, definition);
       ownedHooks[entryKey] = definition;
     }
+    if (preview) return;
     write(config, updated);
     // If receipt publication fails, report failure. A retry preserves exact
     // unrecorded entries as pre-existing rather than claiming their ownership.
@@ -276,8 +290,10 @@ function one({ action, sourceRoot, scope, skillScope, executable, platform, out 
         'hooks review: open /hooks in Codex and trust each new or changed definition; the installer never changes trust records.',
       );
   } finally {
-    fs.closeSync(fd);
-    fs.unlinkSync(lock);
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+      fs.unlinkSync(lock);
+    }
   }
 }
 
@@ -293,7 +309,10 @@ export function supportHooks({
   hookScopes = null,
   descriptors = INSTALL_ENGINES,
   executable = process.execPath,
+  replaceFrom,
+  preview = false,
 }) {
+  if ((preview || replaceFrom) && action !== 'link') throw new Error('migration and preview require link');
   if (!['link', 'check', 'unlink'].includes(action)) throw new Error(`unknown support hook action '${action}'`);
   if (!selected(sets)) return true;
   if (action === 'link' || action === 'check') {
@@ -313,6 +332,8 @@ export function supportHooks({
         skillScope,
         executable,
         platform: host.platform,
+        replaceFrom,
+        preview,
         out,
       });
     } catch (error) {

@@ -1,10 +1,9 @@
 # Peer skills and workflows
 
-This repository contains shared agent skills for Claude Code, Codex and
-Antigravity, with Node.js tools and Orca workflows. Install them as the `peer`
-plugin (release archive for Claude Code and Antigravity; Git-backed marketplace
-for Codex), or link this checkout's skills so edits here reach detected or
-selected engines.
+This personal iokaio fork provides shared skills for Claude Code, Codex and
+Antigravity, with Node.js tools and Orca workflows. Follow [INSTALL.md](INSTALL.md)
+or the [Orca ADE instructions](docs/orca-ade.md) to install from this checkout
+and replace a Corrabora installation.
 
 ## Writing skills
 
@@ -101,42 +100,20 @@ execution releases; [Review](workflow/REVIEW.md) defines the rotation.
 
 ## Install
 
-Requires Node.js 22 or later. Binding tools also require Git 2.31 or later.
-Peer skills, succession and supervised workers use Orca's installed
-`orchestration` skill and its version-matched runtime guide.
+Use a permanent clone of `iokaio/peer-skills-and-workflows`. Read
+[INSTALL.md](INSTALL.md) for prerequisites and migration before installing.
+For a fresh machine with Node.js 22+ and Git 2.31+ run these from the clone.
 
-Install the `peer` plugin:
-
-```sh
-claude plugin marketplace add https://github.com/corrabora/peer-skills-and-workflows.git
-claude plugin install peer@peer
-
-codex plugin marketplace add https://github.com/corrabora/peer-skills-and-workflows.git
-codex plugin add peer@peer
-
-# Antigravity: clone the repository and install from the generated payload
-# (or download and verify peer-v<version>.zip from GitHub Releases; see docs/installation.md)
-git clone https://github.com/corrabora/peer-skills-and-workflows.git
-cd peer-skills-and-workflows
-agy plugin install ./plugins/peer
+```powershell
+.\install.ps1 install
+.\install.ps1 doctor
 ```
 
-Packaged skills are `/peer:<skill>` in Claude Code, `$peer:<skill>` in Codex,
-and discovered by skill name in Antigravity. For development or writing-only
-use, link this checkout instead (`--engine` overrides auto-detection):
-
-```sh
-node tools/install.mjs link             # link detected engines and required support hooks
-node tools/install.mjs check            # check references, links and hook definitions
-node tools/install.mjs link --engine antigravity  # explicit engine override
-```
-
-Use one mode per engine. A linked `workflow` set and the plugin can both run
-successor hooks. Linked skills in `~/.agents/skills` also overlap with an
-installed Antigravity plugin.
-[Installation](docs/installation.md) covers hybrid release-archive distribution,
-updates, removal, hook review, link sets, engine detection, state locations and
-the tested compatibility limits.
+Without PowerShell use `node tools/ioka.mjs install` and `node tools/ioka.mjs doctor`.
+Run `doctor` first on existing systems. For Orca follow the
+[ADE setup guide](docs/orca-ade.md). Use one installation mode per engine.
+The [installation reference](docs/installation.md) covers custom scopes, plugin
+overlap, hook approvals and removal.
 
 ### Codex environment
 
