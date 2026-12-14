@@ -18,14 +18,22 @@ No npm install, build, release, administrator access or GitHub publication is
 needed for normal use. Run as the account that starts the agents.
 
 ```powershell
-git clone https://github.com/iokaio/peer-skills-and-workflows-private.git
-Set-Location peer-skills-and-workflows-private
+git clone https://github.com/iokaio/peer-skills-and-workflows-iokaio.git
+Set-Location peer-skills-and-workflows-iokaio
 .\install.ps1 doctor
 ```
 
-Reuse an existing clone if available. Confirm `git remote get-url origin`
-identifies `iokaio/peer-skills-and-workflows-private`. The wrapper checks the clone's
-local origin and expects a regular clone with its own `.git/config`.
+For an existing clone, keep its directory in place so installed links still work.
+Check `git remote get-url origin`. If it points to the former standalone repository,
+switch it to the fork before updating.
+
+```powershell
+git remote set-url origin https://github.com/iokaio/peer-skills-and-workflows-iokaio.git
+git pull --ff-only
+```
+
+The wrapper checks that `origin` identifies `iokaio/peer-skills-and-workflows-iokaio`
+and expects a regular clone with its own `.git/config`.
 Use `node tools/ioka.mjs doctor` on any supported platform without PowerShell.
 Actions take the same names. Use `--from`, `--repo` and `--preview` for the Node CLI.
 

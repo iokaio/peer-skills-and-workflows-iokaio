@@ -10,7 +10,7 @@ Give the agent running inside Orca this instruction.
 
 ## Run on the agent host
 
-1. Work in a permanent clone of `https://github.com/iokaio/peer-skills-and-workflows-private.git`.
+1. Work in a permanent clone of `https://github.com/iokaio/peer-skills-and-workflows-iokaio.git`.
    On the iokaio Windows host use `D:\code\Github\peer-skills-and-workflows`.
    Never link a temporary Orca worktree. For WSL, SSH or a paired server, first
    identify where the agents run. Install separately on each requested host.

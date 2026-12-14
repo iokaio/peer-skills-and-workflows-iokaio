@@ -32,7 +32,7 @@ authoring checkout to verify the committed payload.
 
 ```sh
 # Codex uses the fork's Git-backed plugins/peer payload
-codex plugin marketplace add https://github.com/iokaio/peer-skills-and-workflows-private.git
+codex plugin marketplace add https://github.com/iokaio/peer-skills-and-workflows-iokaio.git
 codex plugin add peer@peer
 
 # Antigravity uses the local payload from the fork checkout
@@ -51,7 +51,7 @@ and invalidate Codex hook approval. Linked development installations still use
 the authoring checkout. Run authoring and verification commands from that
 checkout; onward links in the packaged README and this installation guide to
 tests, quality profiles and authoring documentation refer to the
-[source repository](https://github.com/iokaio/peer-skills-and-workflows-private).
+[source repository](https://github.com/iokaio/peer-skills-and-workflows-iokaio).
 
 Start a new session after installing or updating. Select a packaged skill as
 `/peer:<skill>` in Claude Code, `$peer:<skill>` in Codex, or by skill name in

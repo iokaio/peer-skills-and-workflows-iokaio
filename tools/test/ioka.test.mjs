@@ -38,13 +38,13 @@ function fixture(t) {
   for (const skill of PACKAGE_SKILLS) write(path.join(old, 'skills', skill, 'SKILL.md'), 'original');
   write(path.join(old, 'docs', 'guidance', 'codex-session-instructions.txt'), 'old sample');
   const readOrigin = (root) =>
-    root === sourceRoot ? 'https://github.com/iokaio/peer-skills-and-workflows-private.git' : cloneOrigin(root);
+    root === sourceRoot ? 'https://github.com/iokaio/peer-skills-and-workflows-iokaio.git' : cloneOrigin(root);
   const run = (...args) => runIoka([...args, '--antigravity', 'linked'], { host, out, readOrigin });
   const mixed = (plugin, ...args) => runIoka([...args, '--antigravity', 'packaged'], { host, out, readOrigin, plugin });
   const installOld = () => assert.equal(runInstall(['link'], { host, out, sourceRoot: old }), 0, log.join('\n'));
   const setup = (call, ...args) =>
     runIoka(['setup-orca', '--antigravity', 'linked', ...args], { host, out, readOrigin, call });
-  return { home, old, shared, claude, settings, receipt, hooks, run, log, installOld, setup, mixed };
+  return { home, host, out, old, shared, claude, settings, receipt, hooks, run, log, installOld, setup, mixed };
 }
 
 test('Orca setup fails closed, previews, backs up the previous installation and migrates', (t) => {
@@ -118,6 +118,17 @@ test('Orca host migration switches both skill directories and three hook scopes 
   for (const dir of [shared, claude]) write(path.join(dir, 'orchestration', 'SKILL.md'), 'installed');
   assert.equal(run('doctor', '--repo', sourceRoot), 0, log.join('\n'));
   assert.ok(log.some((l) => l.startsWith('responsible-party ')));
+});
+
+test('the installer rejects the former standalone origin and its backup', (t) => {
+  const { host, out } = fixture(t);
+  for (const suffix of ['private', 'iokaio-backup']) {
+    const readOrigin = () => 'https://github.com/iokaio/peer-skills-and-workflows-' + suffix + '.git';
+    assert.throws(
+      () => runIoka(['doctor'], { host, out, readOrigin }),
+      /expected a persistent clone of iokaio\/peer-skills-and-workflows-iokaio$/,
+    );
+  }
 });
 
 test('doctor is read-only and packaged plugin overlap blocks fresh installation', (t) => {

@@ -1,8 +1,8 @@
 # iokaio projects
 
 Personal use exclusively on iokaio projects. Preserve the original license.
-Push only to `iokaio/peer-skills-and-workflows-private`. The public fork and
-upstream are read-only references. Do not publish releases or open upstream PRs.
+Push only to `iokaio/peer-skills-and-workflows-iokaio`. Treat the standalone
+backup and upstream as read-only references. Do not publish releases or open upstream PRs.
 
 Use [Orca ADE setup](docs/orca-ade.md) and [installation](INSTALL.md). Changes
 to global links apply to all projects using these profiles. Review hook trust

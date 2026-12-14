@@ -23,7 +23,7 @@ export function cloneOrigin(root) {
 function requireOrigin(root, owner, readOrigin) {
   const url = readOrigin(root);
   const match =
-    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)(iokaio|corrabora|corrobora-io)\/peer-skills-and-workflows(-private)?(?:\.git)?\/?$/i.exec(
+    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)(iokaio|corrabora|corrobora-io)\/peer-skills-and-workflows(-iokaio)?(?:\.git)?\/?$/i.exec(
       url,
     );
   const actual = match?.[1].toLowerCase();
@@ -33,7 +33,7 @@ function requireOrigin(root, owner, readOrigin) {
         ': expected a persistent clone of ' +
         owner +
         '/peer-skills-and-workflows' +
-        (owner === 'iokaio' ? '-private' : ''),
+        (owner === 'iokaio' ? '-iokaio' : ''),
     );
 }
 

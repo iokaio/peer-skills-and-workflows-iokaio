@@ -1,7 +1,8 @@
 # Peer skills and workflows
 
-This personal iokaio fork provides shared skills for Claude Code, Codex and
-Antigravity, with Node.js tools and Orca workflows. Follow [INSTALL.md](INSTALL.md)
+This is iokaio's fork of [Peer skills and workflows](https://github.com/corrobora-io/peer-skills-and-workflows).
+It provides shared skills for Claude Code, Codex and Antigravity, with Node.js
+tools and Orca workflows. Follow [INSTALL.md](INSTALL.md)
 or the [Orca ADE instructions](docs/orca-ade.md) to install from this checkout
 and replace a Corrabora installation.
 
@@ -102,7 +103,7 @@ execution releases; [Review](workflow/REVIEW.md) defines the rotation.
 
 ## Install
 
-Use a permanent clone of `iokaio/peer-skills-and-workflows-private`. Read
+Use a permanent clone of `iokaio/peer-skills-and-workflows-iokaio`. Read
 [INSTALL.md](INSTALL.md) for prerequisites and migration before installing.
 For a fresh machine with Node.js 22+ and Git 2.31+ run these from the clone.
 
