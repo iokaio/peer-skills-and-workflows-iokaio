@@ -748,6 +748,17 @@ export function update(root, caller, action, options = {}, host = hostContext())
   });
 }
 
+function matchesHookTranscript(transcript, expected) {
+  const actual = fs.realpathSync(transcript);
+  if (actual === expected) return true;
+  // Claude can vary the casing of a Windows project folder (D--code vs d--code).
+  // Case-sensitive directories can contain both names, so verify file identity.
+  if (process.platform !== 'win32' || actual.toLowerCase() !== expected.toLowerCase()) return false;
+  const a = fs.statSync(actual, { bigint: true });
+  const b = fs.statSync(expected, { bigint: true });
+  return a.ino !== 0n && a.dev === b.dev && a.ino === b.ino;
+}
+
 function hookReminder(s, event, caller, skill, observe) {
   const { name } = event;
   let message;
@@ -764,7 +775,7 @@ function hookReminder(s, event, caller, skill, observe) {
     try {
       if (event.transcript)
         assert(
-          fs.realpathSync(event.transcript) === event.ownerTranscript(s.owner.log),
+          matchesHookTranscript(event.transcript, event.ownerTranscript(s.owner.log)),
           'hook transcript differs from the recorded session log',
         );
       const counts = observe();

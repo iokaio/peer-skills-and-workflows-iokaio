@@ -352,6 +352,59 @@ test('both engine hooks restore context, deduplicate observations, guard Stop lo
   }
 });
 
+function claudeProject() {
+  const f = fixture();
+  const dir = path.join(f.dir, 'D--code-project');
+  fs.mkdirSync(dir);
+  const c = session({ ...f, dir }, 'claude');
+  const transcript = path.join(f.dir, 'd--code-project', path.basename(c.log));
+  return { f, c, transcript };
+}
+
+test('Claude hooks recognize Windows project folder casing and count a new compaction once', (t) => {
+  const { f, c, transcript } = claudeProject();
+  if (process.platform !== 'win32' || !fs.existsSync(transcript)) {
+    t.skip('requires a case-insensitive Windows directory');
+    return;
+  }
+  const s = init(f, c, { compactions: 1 });
+  fs.appendFileSync(
+    c.log,
+    JSON.stringify({ type: 'system', subtype: 'compact_boundary', sessionId: c.session, uuid: 'compact-1' }) + '\n',
+  );
+  const options = { host: f.host, skill: '/skill' };
+  const input = { session_id: c.session, transcript_path: transcript };
+  for (const hook_event_name of ['SessionStart', 'UserPromptSubmit']) {
+    const reminder = hook('claude', { ...input, hook_event_name }, options).hookSpecificOutput.additionalContext;
+    assert.match(reminder, /1\/1 compactions, 2\/40 turns/);
+    assert.match(reminder, /Succession is due/);
+  }
+  const stop = hook('claude', { ...input, hook_event_name: 'Stop' }, options);
+  assert.equal(stop.decision, 'block');
+  assert.match(stop.reason, /Succession is due/);
+  assert.equal(report(readChain(s.root)).countsReport.compactions.count, 1);
+});
+
+test('Claude hooks reject distinct transcripts with case-only differences and identical contents', (t) => {
+  const { f, c, transcript } = claudeProject();
+  const s = init(f, c);
+  const before = fs.readFileSync(s.counts, 'utf8');
+  if (fs.existsSync(transcript)) {
+    // Simulate a case-sensitive directory when the test volume folds case.
+    const copy = path.join(f.dir, path.basename(c.log));
+    fs.copyFileSync(c.log, copy);
+    const stat = fs.statSync;
+    t.mock.method(fs, 'statSync', (file, ...args) => stat(file === transcript ? copy : file, ...args));
+  } else {
+    fs.mkdirSync(path.dirname(transcript));
+    fs.copyFileSync(c.log, transcript);
+  }
+  const input = { hook_event_name: 'SessionStart', session_id: c.session, transcript_path: transcript };
+  const reminder = hook('claude', input, { host: f.host, skill: '/skill' }).hookSpecificOutput.additionalContext;
+  assert.match(reminder, /Succession observation is unverified: hook transcript differs/);
+  assert.equal(fs.readFileSync(s.counts, 'utf8'), before);
+});
+
 test('recorded compaction events are observed; corrupt or truncated observations remain unverified', () => {
   const f = fixture();
   const c = session(f);
