@@ -205,6 +205,46 @@ test('a verified manual Antigravity package can be adopted, refreshed and checke
   assert.equal(fs.readFileSync(file, 'utf8'), 'two');
 });
 
+test('a managed Antigravity package refreshes when the checkout adds a skill', (t) => {
+  const { home } = fixture(t);
+  const source = path.join(home, 'plugins', 'peer', 'version');
+  const dest = path.join(home, '.gemini', 'config', 'plugins', 'peer');
+  const file = path.join(dest, 'version');
+  write(source, 'one');
+  write(file, 'one');
+  let skills = PACKAGE_SKILLS;
+  const plugin = (cmd, root) => {
+    if (cmd === 'list')
+      return JSON.stringify([{ name: 'peer', enabled: true, path: dest, hooks: ['peer-successor'], skills }]);
+    assert.equal(cmd, 'install');
+    fs.copyFileSync(path.join(root, 'version'), file);
+    skills = PACKAGE_SKILLS;
+  };
+  const plan = () => packagePlan({ host: { home }, sourceRoot: home, out: { info: () => {} }, plugin });
+  plan().apply();
+  // The installed copy predates the newest skill, so it cannot list it yet.
+  write(source, 'two');
+  skills = PACKAGE_SKILLS.slice(0, -1);
+  const refresh = plan();
+  assert.equal(refresh.ready, false);
+  refresh.apply();
+  assert.equal(fs.readFileSync(file, 'utf8'), 'two');
+  assert.equal(plan().ready, true);
+  // A package that matches the checkout must still list every skill.
+  skills = PACKAGE_SKILLS.slice(0, -1);
+  assert.throws(plan, /Expected the enabled local peer package/);
+  // A refresh never replaces a disabled or relocated registration.
+  write(source, 'three');
+  for (const entry of [{ enabled: false }, { path: path.join(home, 'elsewhere') }]) {
+    const list = () =>
+      JSON.stringify([{ name: 'peer', enabled: true, path: dest, hooks: ['peer-successor'], skills, ...entry }]);
+    assert.throws(
+      () => packagePlan({ host: { home }, sourceRoot: home, out: { info: () => {} }, plugin: list }),
+      /Expected/,
+    );
+  }
+});
+
 test('mixed mode removes only linked Antigravity hooks and verifies package identity before refresh', (t) => {
   const { run, mixed, shared, claude, home, hooks, log } = fixture(t);
   const config = path.join(home, '.gemini', 'config');

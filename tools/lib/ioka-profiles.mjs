@@ -50,19 +50,22 @@ export function packagePlan({ host, sourceRoot, plugin, out }) {
     );
     return null;
   }
-  const verify = () => {
+  // A stale copy cannot list skills added since it was installed, so before a
+  // refresh only its registration is checked; contents are checked once the
+  // package matches this checkout.
+  const verify = (contents = true) => {
     const item = JSON.parse(plugin('list', '--json')).find((entry) => entry.name === 'peer');
     if (
       !item?.enabled ||
       path.resolve(item.path) !== dest ||
-      !item.hooks?.includes('peer-successor') ||
-      !PACKAGE_SKILLS.every((skill) => item.skills?.includes(skill))
+      (contents &&
+        (!item.hooks?.includes('peer-successor') || !PACKAGE_SKILLS.every((skill) => item.skills?.includes(skill))))
     )
       throw new Error(
         'Check agy plugin list --json. Expected the enabled local peer package with all skills and peer-successor.',
       );
   };
-  if (current) verify();
+  if (current) verify(current === wanted);
   else if (JSON.parse(plugin('list', '--json')).some((entry) => entry.name === 'peer'))
     throw new Error('An Antigravity peer plugin is registered at a different location.');
   const hooks = path.join(config, 'hooks.json');
