@@ -283,9 +283,12 @@ Pass all overlapping engines with `--engine`, omit `--engine`, or pass
 
 `writing` installs the seven [writing skills](../README.md#writing-skills).
 `workflow` installs binding, the peer skills, successor and the four plan roles,
-plus the writing set they depend on. Omit the set to select both.
+plus the writing set they depend on. `languages` installs the
+[language skills](../README.md#language-skills), currently `rust-power`; it
+depends on no other set and installs no hooks. Omit the set to select all three.
 `unlink workflow` leaves writing installed; `unlink writing` removes it even
-when workflow links still depend on it. The tools load their dependencies from
+when workflow links still depend on it. `unlink languages` removes only the
+language skills. The tools load their dependencies from
 this checkout's `tools/vendor/`, never from the target repository; a missing or
 damaged payload is reported by name.
 
@@ -316,11 +319,14 @@ source directory. Writing skills read regular files in their own `references/`
 directories. Edit the [shared guide](writing-guidance.md) and
 [record formats](guidance), then run
 `node tools/generate-writing-references.mjs`; the copies are generated.
+Language skills read their own maintained `references/` files, which are not
+generated; `check languages` requires each one to be readable through the link.
 
 `check [<set>]` verifies package references, the selected personal links and
 required hook definitions. Links must point into this checkout, and `SKILL.md`
 and required shared files must be readable regular files. Without a set it
-checks both sets, so a writing-only installation should use `check writing`.
+checks all three sets, so a partial installation should name its set, as in
+`check writing` or `check languages`.
 A successful check does not establish what a running engine session can read.
 
 ### Engine access

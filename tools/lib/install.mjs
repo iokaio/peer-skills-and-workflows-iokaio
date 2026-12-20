@@ -31,6 +31,20 @@ export const WRITING_SKILLS = [
   'write-issue',
   'write-pr',
 ];
+export const LANGUAGE_SKILLS = ['rust-power'];
+/** The on-demand reference files each language skill reads from its own `references/` directory. */
+const LANGUAGE_REFERENCES = {
+  'rust-power': [
+    'concurrency.md',
+    'contracts.md',
+    'lints.md',
+    'performance.md',
+    'persistence.md',
+    'review.md',
+    'unsafe-ffi.md',
+    'verification.md',
+  ],
+};
 /** The published ADR and glossary formats and their adoption rules, in `docs/guidance/`, read by the vocabulary and decision skills. */
 export const RECORD_FORMATS = ['adr-format.md', 'glossary-format.md', 'record-format-adoption.md'];
 
@@ -84,6 +98,12 @@ export const SKILL_SETS = {
       ...RECORD_FORMATS.map((file) => ['docs', 'guidance', file]),
       ...WRITING_SKILLS.map((skill) => ['skills', skill, 'SKILL.md']),
     ],
+  },
+  languages: {
+    skills: LANGUAGE_SKILLS,
+    references: LANGUAGE_SKILLS.flatMap((skill) =>
+      LANGUAGE_REFERENCES[skill].map((file) => ['skills', skill, 'references', file]),
+    ),
   },
 };
 

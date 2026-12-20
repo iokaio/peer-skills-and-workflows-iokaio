@@ -20,7 +20,10 @@ import {
 } from '../lib/install-engines.mjs';
 import { runInstall } from '../install.mjs';
 import * as pathsModule from '../lib/paths.mjs';
-import { PACKAGE_SKILLS } from '../lib/install.mjs';
+import { PACKAGE_SKILLS, SKILL_SETS } from '../lib/install.mjs';
+
+/** Links created by `link workflow`, which also installs its writing dependency. */
+const WORKFLOW_INSTALL_SIZE = SKILL_SETS.workflow.skills.length + SKILL_SETS.writing.skills.length;
 
 const root = fs.realpathSync.native(path.resolve(fileURLToPath(new URL('../../', import.meta.url))));
 const installer = path.join(root, 'tools', 'install.mjs');
@@ -683,7 +686,7 @@ test('unlink refuses Claude-only removal when CLAUDE_CONFIG_DIR targets detected
   // Install workflow (and its writing dependency) + Claude hooks under the override directory.
   const linked = runCli(home, ['link', 'workflow', '--engine', 'claude'], env);
   assert.equal(linked.status, 0, linked.stderr);
-  assert.equal(fs.readdirSync(sharedSkillsDir).length, PACKAGE_SKILLS.length);
+  assert.equal(fs.readdirSync(sharedSkillsDir).length, WORKFLOW_INSTALL_SIZE);
   assert.equal(fs.lstatSync(path.join(sharedSkillsDir, 'plan-reviewer')).isSymbolicLink(), true);
 
   const claudeSettingsPath = path.join(agentsDir, 'settings.json');
@@ -696,7 +699,7 @@ test('unlink refuses Claude-only removal when CLAUDE_CONFIG_DIR targets detected
   assert.equal(refusedWorkflow.status, 1);
   assert.match(refusedWorkflow.stderr, /refusing unlink.*shared with detected engine\(s\) antigravity/);
   assert.match(refusedWorkflow.stderr, /include antigravity with --engine/);
-  assert.equal(fs.readdirSync(sharedSkillsDir).length, PACKAGE_SKILLS.length);
+  assert.equal(fs.readdirSync(sharedSkillsDir).length, WORKFLOW_INSTALL_SIZE);
   assert.equal(fs.lstatSync(path.join(sharedSkillsDir, 'plan-reviewer')).isSymbolicLink(), true);
   assert.equal(fs.readFileSync(claudeSettingsPath, 'utf8'), settingsBefore);
   assert.equal(fs.readFileSync(claudeReceiptPath, 'utf8'), receiptBefore);
@@ -705,7 +708,7 @@ test('unlink refuses Claude-only removal when CLAUDE_CONFIG_DIR targets detected
   const refusedAll = runCli(home, ['unlink', '--engine', 'claude'], env);
   assert.equal(refusedAll.status, 1);
   assert.match(refusedAll.stderr, /refusing unlink.*shared with detected engine\(s\) antigravity/);
-  assert.equal(fs.readdirSync(sharedSkillsDir).length, PACKAGE_SKILLS.length);
+  assert.equal(fs.readdirSync(sharedSkillsDir).length, WORKFLOW_INSTALL_SIZE);
   assert.equal(fs.readFileSync(claudeSettingsPath, 'utf8'), settingsBefore);
   assert.equal(fs.readFileSync(claudeReceiptPath, 'utf8'), receiptBefore);
 
@@ -750,12 +753,12 @@ test('unlink detects symlink and case aliases of ~/.agents/skills and preserves 
     const receiptPath = path.join(symAgents, HOOK_RECEIPT_NAME);
     const settingsBefore = fs.readFileSync(settingsPath, 'utf8');
     const receiptBefore = fs.readFileSync(receiptPath, 'utf8');
-    assert.equal(fs.readdirSync(sharedSkills).length, PACKAGE_SKILLS.length);
+    assert.equal(fs.readdirSync(sharedSkills).length, WORKFLOW_INSTALL_SIZE);
 
     const refused = runCli(symHome, ['unlink', 'workflow', '--engine', 'claude'], symEnv);
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /refusing unlink.*shared with detected engine\(s\) antigravity/);
-    assert.equal(fs.readdirSync(sharedSkills).length, PACKAGE_SKILLS.length);
+    assert.equal(fs.readdirSync(sharedSkills).length, WORKFLOW_INSTALL_SIZE);
     assert.equal(fs.lstatSync(path.join(sharedSkills, 'plan-reviewer')).isSymbolicLink(), true);
     assert.equal(fs.readFileSync(settingsPath, 'utf8'), settingsBefore);
     assert.equal(fs.readFileSync(receiptPath, 'utf8'), receiptBefore);
@@ -786,12 +789,12 @@ test('unlink detects symlink and case aliases of ~/.agents/skills and preserves 
     const receiptPath = path.join(lowerAgents, HOOK_RECEIPT_NAME);
     const settingsBefore = fs.readFileSync(settingsPath, 'utf8');
     const receiptBefore = fs.readFileSync(receiptPath, 'utf8');
-    assert.equal(fs.readdirSync(sharedSkills).length, PACKAGE_SKILLS.length);
+    assert.equal(fs.readdirSync(sharedSkills).length, WORKFLOW_INSTALL_SIZE);
 
     const refused = runCli(caseHome, ['unlink', 'workflow', '--engine', 'claude'], caseEnv);
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /refusing unlink.*shared with detected engine\(s\) antigravity/);
-    assert.equal(fs.readdirSync(sharedSkills).length, PACKAGE_SKILLS.length);
+    assert.equal(fs.readdirSync(sharedSkills).length, WORKFLOW_INSTALL_SIZE);
     assert.equal(fs.lstatSync(path.join(sharedSkills, 'plan-reviewer')).isSymbolicLink(), true);
     assert.equal(fs.readFileSync(settingsPath, 'utf8'), settingsBefore);
     assert.equal(fs.readFileSync(receiptPath, 'utf8'), receiptBefore);
@@ -898,7 +901,7 @@ test('unlink refuses with diagnostics on unexpected directory-identity lookup er
   assert.equal(errText.includes(agentsSkillsDir), true, 'error names failed path');
   assert.match(errText, /EACCES/);
   assert.match(errText, /no skill links or hook settings were changed/);
-  assert.equal(fs.readdirSync(claudeSkillsDir).length, PACKAGE_SKILLS.length);
+  assert.equal(fs.readdirSync(claudeSkillsDir).length, WORKFLOW_INSTALL_SIZE);
   assert.equal(fs.readFileSync(settingsPath, 'utf8'), settingsBefore);
   assert.equal(fs.readFileSync(receiptPath, 'utf8'), receiptBefore);
 });

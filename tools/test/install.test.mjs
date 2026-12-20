@@ -93,7 +93,7 @@ test('link repairs a moved checkout from the running script location, independen
   }
   const all = runInstaller(entryPoint(moved), home, 'link');
   assert.equal(all.status, 0, all.stderr);
-  assert.equal((all.stdout.match(/^relinked /gm) ?? []).length, 2 * WORKFLOW_SKILLS.length);
+  assert.equal((all.stdout.match(/^relinked /gm) ?? []).length, 2 * (ALL - WRITING_SKILLS.length));
   for (const engine of ['.agents', '.claude']) {
     for (const skill of PACKAGE_SKILLS) {
       assert.equal(fs.realpathSync(path.join(home, engine, 'skills', skill)), path.join(moved, 'skills', skill));
@@ -218,12 +218,53 @@ test('a set name limits link, check and unlink to that set, and its shared refer
 
   const whole = run(home, 'check');
   assert.equal(whole.status, 1, 'the whole package is not installed');
-  assert.equal((whole.stderr.match(/^FAIL .*\(found nothing\)$/gm) ?? []).length, 2 * WORKFLOW_SKILLS.length);
+  assert.equal((whole.stderr.match(/^FAIL .*\(found nothing\)$/gm) ?? []).length, 2 * (ALL - WRITING_SKILLS.length));
 
   assert.equal(run(home, 'unlink', 'writing').status, 0);
   assert.deepEqual(fs.readdirSync(codex), []);
   assert.deepEqual(fs.readdirSync(claude), []);
   assert.equal(run(home, 'link', 'bogus').status, 2, 'an unknown set is a usage error');
+});
+
+test('the languages set links rust-power alone, without the writing or workflow sets', () => {
+  assert.deepEqual(SKILL_SETS.languages?.skills, ['rust-power']);
+  const dir = path.join(scratch, 'languages only');
+  assert.equal(link({ sourceRoot: packageRoot, scopes: [{ dir }], sets: ['languages'], out: silent }), true);
+  assert.deepEqual(fs.readdirSync(dir), ['rust-power'], 'only the language skill is linked');
+  const real = fs.realpathSync.native(path.join(dir, 'rust-power'));
+  assert.equal(real, path.join(packageRoot, 'skills', 'rust-power'));
+  assert.ok(fs.statSync(path.join(real, 'SKILL.md')).isFile(), 'SKILL.md is readable through the link');
+});
+
+test('the language check requires all rust-power references', () => {
+  const fixture = path.join(scratch, 'language reference check');
+  const sourceRoot = path.join(fixture, 'package');
+  const sourceSkill = path.join(sourceRoot, 'skills', 'rust-power');
+  fs.mkdirSync(sourceSkill, { recursive: true });
+  fs.writeFileSync(path.join(sourceSkill, 'SKILL.md'), '# Rust power\n');
+  const scopes = [{ dir: path.join(fixture, 'linked skills') }];
+  const sets = ['languages'];
+  assert.equal(link({ sourceRoot, scopes, sets, out: silent }), true);
+
+  const { errors, out } = capture();
+  assert.equal(checkLinks({ sourceRoot, scopes, sets, out }), false, 'the core alone is insufficient');
+  const references = [
+    'concurrency.md',
+    'contracts.md',
+    'lints.md',
+    'performance.md',
+    'persistence.md',
+    'review.md',
+    'unsafe-ffi.md',
+    'verification.md',
+  ];
+  for (const file of references) {
+    const relative = path.join('skills', 'rust-power', 'references', file);
+    assert.ok(
+      errors.some((line) => line.includes(relative)),
+      errors.join('\n'),
+    );
+  }
 });
 
 test('link, unlink and check name an unknown set, including a name every object inherits', () => {
@@ -409,7 +450,7 @@ test('upgrading a writing installation adds new skills without replacing existin
   for (const dir of dirs) assert.deepEqual(fs.readdirSync(dir), []);
 });
 
-test('bare check on a writing-only installation fails for the workflow set and names both ways on', () => {
+test('bare check on a writing-only installation names the absent sets and their recovery commands', () => {
   const home = path.join(scratch, 'writing only choices');
   const codex = path.join(home, '.agents', 'skills');
   const claude = path.join(home, '.claude', 'skills');
@@ -418,33 +459,29 @@ test('bare check on a writing-only installation fails for the workflow set and n
   assert.equal(run(home, 'check', 'writing').status, 0, 'the installed set checks clean on its own');
 
   const whole = run(home, 'check');
-  assert.equal(whole.status, 1, 'bare check still covers both sets and fails for the absent one');
-  assert.equal((whole.stderr.match(/^FAIL .*\(found nothing\)$/gm) ?? []).length, 2 * WORKFLOW_SKILLS.length);
+  assert.equal(whole.status, 1, 'bare check covers every set and fails for absent sets');
+  assert.equal((whole.stderr.match(/^FAIL .*\(found nothing\)$/gm) ?? []).length, 2 * (ALL - WRITING_SKILLS.length));
   assert.equal(
     (whole.stdout.match(/SKILL\.md and shared references readable/g) ?? []).length,
     2 * WRITING_SKILLS.length,
     'the writing set passes',
   );
   const help = whole.stderr.split('\n').filter((line) => line.startsWith('help'));
-  assert.equal(help.length, 1, whole.stderr);
-  assert.ok(
-    help[0].startsWith(
-      `help    No skill of the workflow set is installed in ${codex} and ${claude}, where the writing set is. `,
-    ),
-    help[0],
-  );
-  assert.ok(help[0].includes('To install it too, run `node tools/install.mjs link workflow`;'), help[0]);
-  assert.ok(
-    help[0].includes(
-      'if only the writing set was intended, run `node tools/install.mjs check writing` to check that set alone.',
-    ),
-    help[0],
-  );
-  assert.doesNotMatch(
-    help[0],
-    /unlink|never changes entries/,
-    'nothing occupies the destinations, so no occupied-entry recovery',
-  );
+  const absentSets = ['workflow', 'languages'];
+  assert.equal(help.length, absentSets.length, whole.stderr);
+  for (const set of absentSets) {
+    const line = help.find((line) => line.includes(`No skill of the ${set} set`));
+    assert.ok(line, whole.stderr);
+    assert.ok(line.includes(`in ${codex} and ${claude}, where the writing set is.`), line);
+    assert.ok(line.includes(`To install it too, run \`node tools/install.mjs link ${set}\`;`), line);
+    assert.ok(
+      line.includes(
+        'if only the writing set was intended, run `node tools/install.mjs check writing` to check that set alone.',
+      ),
+      line,
+    );
+    assert.doesNotMatch(line, /unlink|never changes entries/, 'no occupied-entry recovery for empty destinations');
+  }
 
   // The help names only the scope in that state: with the Claude scope emptied, its skills fail one by
   // one, while the set help names the Codex scope alone.
@@ -454,12 +491,13 @@ test('bare check on a writing-only installation fails for the workflow set and n
   let { errors, out } = capture();
   assert.equal(checkLinks({ sourceRoot: packageRoot, scopes, out }), false);
   let lines = errors.filter((line) => line.startsWith('help'));
-  assert.equal(lines.length, 1, errors.join('\n'));
-  assert.ok(
-    lines[0].startsWith(`help    No skill of the workflow set is installed in ${codex}, where the writing set is.`),
-    lines[0],
-  );
-  assert.ok(!lines[0].includes(claude), lines[0]);
+  assert.equal(lines.length, absentSets.length, errors.join('\n'));
+  for (const set of absentSets) {
+    const line = lines.find((line) => line.includes(`No skill of the ${set} set`));
+    assert.ok(line, errors.join('\n'));
+    assert.ok(line.includes(`in ${codex}, where the writing set is.`), line);
+    assert.ok(!line.includes(claude), line);
+  }
   assert.equal(
     errors.filter((line) => line.startsWith('FAIL') && line.startsWith(`FAIL    ${claude}`)).length,
     ALL,
@@ -479,11 +517,15 @@ test('bare check on a writing-only installation fails for the workflow set and n
   ({ errors, out } = capture());
   assert.equal(checkLinks({ sourceRoot: packageRoot, scopes, out }), false);
   lines = errors.filter((line) => line.startsWith('help'));
-  assert.equal(lines.length, 1, errors.join('\n'));
-  assert.ok(lines[0].startsWith(`help    The workflow set is partly linked in ${codex};`), lines[0]);
-  assert.ok(lines[0].includes('`node tools/install.mjs link workflow`'), lines[0]);
-  assert.ok(!lines[0].includes(claude), lines[0]);
-  assert.equal(errors.filter((line) => line.startsWith(`FAIL    ${codex}`)).length, WORKFLOW_SKILLS.length - 2);
+  assert.equal(lines.length, 2, errors.join('\n'));
+  assert.ok(lines[0].startsWith(`help    No skill of the languages set is installed in ${codex}, where`), lines[0]);
+  assert.ok(lines[1].startsWith(`help    The workflow set is partly linked in ${codex};`), lines[1]);
+  assert.ok(lines[1].includes('`node tools/install.mjs link workflow`'), lines[1]);
+  assert.ok(
+    lines.every((line) => !line.includes(claude)),
+    lines.join('\n'),
+  );
+  assert.equal(errors.filter((line) => line.startsWith(`FAIL    ${codex}`)).length, ALL - WRITING_SKILLS.length - 2);
 
   // Set help and occupied-entry help are independent: the writing set linked from another checkout
   // is foreign, not installed from this one, so that scope gets the recovery help and no set help.
@@ -496,12 +538,13 @@ test('bare check on a writing-only installation fails for the workflow set and n
   ({ errors, out } = capture());
   assert.equal(checkLinks({ sourceRoot: packageRoot, scopes, out }), false);
   lines = errors.filter((line) => line.startsWith('help'));
-  assert.equal(lines.length, 2, errors.join('\n'));
+  assert.equal(lines.length, 3, errors.join('\n'));
   assert.ok(lines[0].startsWith(`help    No skill of the workflow set is installed in ${codex}, where`), lines[0]);
+  assert.ok(lines[1].startsWith(`help    No skill of the languages set is installed in ${codex}, where`), lines[1]);
   assert.ok(
-    lines[1].includes('never changes entries it does not own') &&
-      lines[1].includes('run `node tools/install.mjs unlink` from the checkout'),
-    lines[1],
+    lines[2].includes('never changes entries it does not own') &&
+      lines[2].includes('run `node tools/install.mjs unlink` from the checkout'),
+    lines[2],
   );
 
   assert.equal(run(home, 'unlink').status, 0);
@@ -546,30 +589,32 @@ test('set help offers a set as installed only where every one of its skills is l
     );
   }
 
-  // A complete scope beside a partial one, the workflow set absent from both: the help names only
+  // A complete scope beside a partial one, the other sets absent from both: the help names only
   // the complete scope, and the partial scope keeps its FAIL lines.
   const { errors, out } = capture();
   assert.equal(checkLinks({ sourceRoot: packageRoot, scopes: [{ dir: complete }, { dir: partial }], out }), false);
   const help = errors.filter((line) => line.startsWith('help'));
-  assert.equal(help.length, 2, errors.join('\n'));
-  assert.ok(help[1].startsWith(`help    The writing set is partly linked in ${partial};`), help[1]);
-  assert.ok(
-    help[0].startsWith(`help    No skill of the workflow set is installed in ${complete}, where the writing set is. `),
-    help[0],
-  );
-  assert.ok(!help[0].includes(partial), help[0]);
+  assert.equal(help.length, 3, errors.join('\n'));
+  assert.ok(help[2].startsWith(`help    The writing set is partly linked in ${partial};`), help[2]);
+  const absentSets = ['workflow', 'languages'];
+  for (const set of absentSets) {
+    const line = help.find((line) => line.includes(`No skill of the ${set} set`));
+    assert.ok(line, errors.join('\n'));
+    assert.ok(line.includes(`in ${complete}, where the writing set is.`), line);
+    assert.ok(!line.includes(partial), line);
+  }
   assert.equal(
     errors.filter((line) => line.startsWith(`FAIL    ${complete}`)).length,
-    WORKFLOW_SKILLS.length,
+    ALL - WRITING_SKILLS.length,
     errors.join('\n'),
   );
   assert.equal(
     errors.filter((line) => line.startsWith(`FAIL    ${partial}`)).length,
-    WORKFLOW_SKILLS.length + 1,
+    ALL - WRITING_SKILLS.length + 1,
     errors.join('\n'),
   );
 
-  // Completing the partial scope brings it into the same help line.
+  // Completing the partial scope brings it into the same help lines.
   fs.symlinkSync(
     path.join(packageRoot, 'skills', WRITING_SKILLS.at(-1)),
     path.join(partial, WRITING_SKILLS.at(-1)),
@@ -581,13 +626,12 @@ test('set help offers a set as installed only where every one of its skills is l
     false,
   );
   const lines = whole.errors.filter((line) => line.startsWith('help'));
-  assert.equal(lines.length, 1, whole.errors.join('\n'));
-  assert.ok(
-    lines[0].startsWith(
-      `help    No skill of the workflow set is installed in ${complete} and ${partial}, where the writing set is. `,
-    ),
-    lines[0],
-  );
+  assert.equal(lines.length, absentSets.length, whole.errors.join('\n'));
+  for (const set of absentSets) {
+    const line = lines.find((line) => line.includes(`No skill of the ${set} set`));
+    assert.ok(line, whole.errors.join('\n'));
+    assert.ok(line.includes(`in ${complete} and ${partial}, where the writing set is.`), line);
+  }
 });
 
 test('partial-set relink help excludes occupied and wholly absent sets', (t) => {
@@ -623,6 +667,7 @@ test('check names each shared reference a linked skill cannot reach', (t) => {
   }
   for (const parts of [
     ...SKILL_SETS.workflow.references,
+    ...SKILL_SETS.languages.references,
     ...RECORD_FORMATS.map((file) => ['docs', 'guidance', file]),
   ]) {
     fs.mkdirSync(path.dirname(path.join(root, ...parts)), { recursive: true });
@@ -797,7 +842,7 @@ function usableFixture(t, name) {
     fs.mkdirSync(path.join(root, 'skills', skill), { recursive: true });
     fs.writeFileSync(path.join(root, 'skills', skill, 'SKILL.md'), 'skill');
   }
-  for (const parts of [...SKILL_SETS.workflow.references, ...SKILL_SETS.writing.references]) {
+  for (const parts of Object.values(SKILL_SETS).flatMap((set) => set.references)) {
     fs.mkdirSync(path.dirname(path.join(root, ...parts)), { recursive: true });
     if (!fs.existsSync(path.join(root, ...parts))) fs.writeFileSync(path.join(root, ...parts), 'reference');
   }
