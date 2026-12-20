@@ -937,9 +937,12 @@ export function hookConfig(engine, script, executable = process.execPath, platfo
       !/["%!^&<>|\r\n]/.test(v),
       'Windows hook command path contains shell metacharacters; choose a safe installation path',
     );
+    if (engine === 'codex') return `'${v.replaceAll("'", "''")}'`;
     return `"${v}"`;
   };
-  const command = `${quote(executable)} ${quote(script)} hook --engine ${engine}`;
+  // Codex executes Windows hooks in PowerShell, which needs & to invoke a quoted path.
+  const invoke = platform === 'win32' && engine === 'codex' ? '& ' : '';
+  const command = `${invoke}${quote(executable)} ${quote(script)} hook --engine ${engine}`;
   if (engine === 'antigravity') return antigravityHookDefinitions(command);
   return {
     hooks: Object.fromEntries(

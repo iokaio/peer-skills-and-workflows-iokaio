@@ -84,6 +84,38 @@ test('workflow installs user hooks, preserves other settings and uninstalls only
   assert.equal(fs.readFileSync(toml, 'utf8'), '# existing trust and settings\n');
 });
 
+test('relink replaces only installer-owned legacy Windows Codex hooks', { skip: process.platform !== 'win32' }, () => {
+  const home = path.join(scratch, 'legacy-codex');
+  success(run(home, 'link'));
+  const [file] = settings(home);
+  const receiptFile = path.join(path.dirname(file), receiptName);
+  const receipt = read(receiptFile);
+  const config = read(file);
+  const legacy = [
+    {
+      hooks: [
+        {
+          type: 'command',
+          command: `"${receipt.executable}" "${path.join(root, 'tools', 'successor.mjs')}" hook --engine codex`,
+        },
+      ],
+    },
+  ];
+  for (const event of Object.keys(receipt.ownedHooks)) {
+    receipt.ownedHooks[event] = legacy;
+    config.hooks[event] = [foreignGroup, ...legacy];
+  }
+  write(receiptFile, receipt);
+  write(file, config);
+  success(run(home, 'link'));
+  success(run(home, 'check'));
+  const expected = hookConfig('codex', path.join(root, 'tools/successor.mjs'), receipt.executable).hooks;
+  assert.deepEqual(read(receiptFile).ownedHooks, expected);
+  for (const [event, groups] of Object.entries(expected)) {
+    assert.deepEqual(read(file).hooks[event], [foreignGroup, ...groups]);
+  }
+});
+
 test('writing-only operations neither install nor check or remove workflow hooks', () => {
   const home = path.join(scratch, 'writing');
   success(run(home, 'link', 'writing'));
@@ -280,8 +312,7 @@ test('installed command works outside the source repository and stays inert for 
   fs.mkdirSync(elsewhere);
   for (const file of settings(home)) {
     const command = read(file).hooks.UserPromptSubmit[0].hooks[0].command;
-    const result = spawnSync(command, {
-      shell: true,
+    const options = {
       cwd: elsewhere,
       input: JSON.stringify({
         hook_event_name: 'UserPromptSubmit',
@@ -290,7 +321,11 @@ test('installed command works outside the source repository and stays inert for 
       }),
       env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: '', CLAUDE_CONFIG_DIR: '' },
       encoding: 'utf8',
-    });
+    };
+    const result =
+      process.platform === 'win32' && path.basename(file) === 'hooks.json'
+        ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], options)
+        : spawnSync(command, { ...options, shell: true });
     success(result);
     assert.deepEqual(JSON.parse(result.stdout), {});
     assert.equal(result.stderr, '');
