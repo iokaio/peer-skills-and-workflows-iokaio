@@ -6,6 +6,16 @@ tools and Orca workflows. Follow [INSTALL.md](INSTALL.md)
 or the [Orca ADE instructions](docs/orca-ade.md) to install from this checkout
 and replace a Corrabora installation.
 
+## Language skills
+
+| Skill | Use it to |
+| --- | --- |
+| [rust-power](skills/rust-power/SKILL.md) | Implement, debug or review Rust with explicit contracts and verification scaled to risk |
+
+Link this collection from a checkout with `node tools/install.mjs link languages`.
+The [Rust skill's design and evaluation record](docs/language-skills/rust-power.md)
+covers its review history, evidence and open risks.
+
 ## Writing skills
 
 Use these skills for prose within any task; they need no plan or Orca Run.
