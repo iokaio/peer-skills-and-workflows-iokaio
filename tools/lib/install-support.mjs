@@ -98,11 +98,18 @@ function readReceipt(snapshot, engine, platform, format) {
     throw new Error(`${snapshot.file}: unsupported or malformed ownership receipt; preserved`);
   }
   format.validate?.({ file: snapshot.file, value: { hooks: r.ownedHooks } });
-  const allowed = format.definitions(
-    hookConfig(engine, path.join(r.sourceRoot, 'tools', 'successor.mjs'), r.executable, platform),
-  );
+  const helper = path.join(r.sourceRoot, 'tools', 'successor.mjs');
+  const allowed = format.definitions(hookConfig(engine, helper, r.executable, platform));
+  // Older Windows Codex receipts used the same cmd quoting as Claude.
+  const legacyCommand =
+    engine === 'codex' && platform === 'win32' ? `"${r.executable}" "${helper}" hook --engine codex` : null;
   for (const [entryKey, definition] of Object.entries(r.ownedHooks)) {
-    if (!Object.hasOwn(allowed, entryKey) || !isDeepStrictEqual(definition, allowed[entryKey])) {
+    const current = Object.hasOwn(allowed, entryKey) && isDeepStrictEqual(definition, allowed[entryKey]);
+    const legacy =
+      legacyCommand &&
+      Object.hasOwn(allowed, entryKey) &&
+      isDeepStrictEqual(definition, [{ hooks: [{ type: 'command', command: legacyCommand }] }]);
+    if (!current && !legacy) {
       throw new Error(`${snapshot.file}: ownership includes an unexpected hook; preserved`);
     }
   }

@@ -537,6 +537,11 @@ test('hook configuration quotes paths, produces parseable protocol output and re
   assert.equal(Object.keys(config.hooks).length, 3);
   assert.match(config.hooks.Stop[0].hooks[0].command, /'\\''/);
   assert.throws(() => hookConfig('codex', 'C:\\a%PATH%\\helper.mjs', 'C:\\node.exe', 'win32'), /metacharacters/);
+  const windows = hookConfig('codex', "C:\\team's tools\\helper.mjs", 'C:\\Program Files\\node.exe', 'win32');
+  assert.equal(
+    windows.hooks.SessionStart[0].hooks[0].command,
+    "& 'C:\\Program Files\\node.exe' 'C:\\team''s tools\\helper.mjs' hook --engine codex",
+  );
   const r = spawnSync(process.execPath, [helper, 'hook-config', '--engine', 'claude'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(JSON.parse(r.stdout).hooks.SessionStart);
