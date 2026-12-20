@@ -57,7 +57,7 @@ Give the agent running inside Orca this instruction.
    unresolved conflicts, worker settings and remaining human approvals.
    Never grant hook trust on the user's behalf. In fresh Orca agent sessions,
    ask each engine to list its available skills without using tools or
-   launching a peer. Expect one copy of all 17. Check `copilot skill list`
+   launching a peer. Expect one copy of each skill in `skills/`. Check `copilot skill list`
    and `grok inspect` where supported. Linked Claude uses `/peer-review`.
    Codex may display `peer:peer-review`. Verify references against the checkout
    or its managed package. Report session discovery separately from doctor.
