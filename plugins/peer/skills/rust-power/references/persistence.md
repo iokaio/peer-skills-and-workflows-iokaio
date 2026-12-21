@@ -1,53 +1,28 @@
-# Persistence, failure, and recovery
+# Persistent state, failure and recovery
 
-A service can be entirely panic-free and still corrupt its data. For any operation that changes durable state, the failure contract matters more than the success path.
+Draw the operation as a sequence of durable writes and visible effects. Mark where success becomes irrevocable and what a reader can observe before acknowledgement. Distinguish atomicity, isolation, durability, retry behavior, recoverability and cancellation safety. State which failures the store actually covers.
 
-## Questions for state-changing operations
+## Establish the write boundary
 
-- What happens if the operation fails halfway through?
-- What happens if the process is terminated?
-- What happens if disk space is exhausted?
-- What happens if the operation is cancelled?
-- What happens if the caller retries?
-- What happens if the same request arrives twice?
-- What happens if a dependency becomes unavailable?
-- What happens after a restart?
-- Can the operation be safely resumed?
-- Can a failure leave persistent state inconsistent?
+- Group dependent changes into one transaction where supported. Inspect isolation, journaling and sync settings. Record unverified deployment assumptions.
+- Name the exact update or deletion scope. Seed unrelated rows or files. An incremental refresh must preserve unseen records outside that scope.
+- For file replacement, use the project's supported atomic replacement protocol. Typically stage in the destination directory, finish writes, sync as required, replace and sync directory metadata where supported and needed. Keep the old copy usable on failure. Exercise open destination handles and sharing rules on Windows. Qualify durability per platform.
+- Across stores, identify the authority, detect incomplete propagation and make replay safe. A database commit cannot by itself guarantee a separate index update or notification.
+- Bind a stable operation identity to the proper scope and payload. Store the receipt with the effect when replay requires the same receipt. Define behavior for a duplicate in flight, a conflicting payload and changed authority.
 
-## Guarantees
+## Exercise interruption
 
-Decide which of these the operation actually needs. Then implement and verify those, and state the ones it does not provide.
+Use disposable fixtures and deterministic fault injection. Include a failing writer after a chosen byte count, an aborted transaction, a full storage stub, unavailable dependency, cancelled operation or controlled process stop as relevant. Bound large allocations and handle recoverable allocation failures when required.
 
-| Guarantee | Meaning |
-|---|---|
-| Atomicity | The operation completes entirely or its changes do not take effect. |
-| Idempotency | Repeating the operation has the same intended effect. |
-| Recoverability | Interrupted work can be recovered to a consistent state. |
-| Durability | Committed changes survive the failures covered by the contract. |
-| Isolation | Concurrent operations cannot observe prohibited intermediate state. |
-| Cancellation safety | Cancelling the operation preserves its stated guarantees. |
+| Interruption | Inspect after reopening |
+| --- | --- |
+| Before commit | Previous committed state intact and retry allowed |
+| After commit before reply | Original effect present exactly once under an idempotent contract |
+| Between authoritative and derived writes | Inconsistency detectable and repair safe to repeat |
+| During repair | Restart converges without losing unrelated data |
 
-## Practices
+Check the response, persisted contents and unrelated state after each attempt. Distinguish simulated write failure, process termination and actual power loss in the report.
 
-- **Transactions.** Group changes that must land together in one transaction. Know what the store actually guarantees at commit (journal mode, sync settings) and list it under `Assumed` if you did not verify it.
-- **Scope.** Deletes and updates carry an explicit scope. Test that rows or files outside it are untouched. An incremental update must not behave like a full rebuild that drops everything it did not see.
-- **Files.** Replace a file by writing a temporary file in the same directory, syncing it, and renaming it over the original. Know whether the directory entry must also be synced for the durability you promise.
-- **Platform differences.** Replace-by-rename does not behave the same everywhere. On Windows, renaming over an existing file can fail while another process has the target open, and directory syncing works differently from POSIX. If the project supports Windows, handle and test that case there, and state the durability each platform actually provides.
-- **Order of effects.** When an operation spans two stores (a database and an index, a file and a queue), decide which is the source of truth, write so a crash between them is detectable, and make the repair step idempotent.
-- **Retries and duplicates.** Give retried operations a stable identity so a repeat is recognized.
-- **Resource exhaustion.** Treat a full disk and a failed allocation of a large buffer as ordinary errors with a defined state afterward.
+## Formats and migration
 
-## Formats and migrations
-
-- A persisted or transmitted format is a public interface. Version it. State what older and newer readers do with data they do not understand.
-- A schema or format migration must define: forward steps, whether a rollback exists, behavior if interrupted, and behavior if run twice.
-- Keep the previous installation usable until the new state is committed. Do not delete the old data until the new data has been verified.
-- Test a migration against data produced by the old version, not data produced by the new code.
-
-## Verifying failure behavior
-
-- Inject the failure: a writer that errors after N bytes, a transaction that aborts, a process killed between two steps, a future dropped at an await point.
-- After each injected failure, check three things: committed state is intact, unrelated state is unchanged, and the operation can be retried to success.
-- Restart tests: stop after commit, reopen, and confirm state is present exactly once.
-- What you could not exercise (real power loss, real disk exhaustion) goes under `Residual risk`.
+Version formats and define older and newer reader behavior. Test using data generated by the earlier release. Specify forward steps, interruption handling, repeat execution and rollback availability. Retain a usable previous installation until commit and preserve old data until the replacement is verified. Reopen using the intended deployed reader and check behavior through the service.

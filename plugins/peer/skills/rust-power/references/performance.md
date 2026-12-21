@@ -1,37 +1,26 @@
-# Performance and resource contracts
+# Resource limits and performance
 
-A function that returns the right answer while multiplying latency is a regression.
+For each relevant limit name the unit, scope, enforcement point, exhaustion behavior and observable evidence. Check where the cost is incurred. A bounded result vector can coexist with an unbounded scan.
 
-## Identify what the change can affect
+| Promise | Measure | Inspect |
+| --- | --- | --- |
+| Output | Rows, serialized bytes or tokens emitted | Final encoding and truncation signal |
+| Retained or peak memory | Live bytes including scratch space | Input buffering, clones, capacities and intermediate collections |
+| Work | Candidates, comparisons or join iterations | Every costly inner path, including discarded candidates |
+| Time | Elapsed time or deadline | Blocking operations, cancellation intervals and overshoot |
+| I/O | Bytes, calls or round trips | Retries, prefetch, caching and amplification |
+| Concurrency | Active tasks and queued work separately | Admission, backpressure and permit release |
 
-- Hot paths and algorithmic complexity.
-- Allocation count and size; cloning.
-- Peak memory.
-- Lock contention and synchronization.
-- Disk reads and writes; database round trips and read amplification.
-- Network traffic.
-- Startup and shutdown time.
-- For inference workloads: model load time, per-call latency, batch behavior, device memory.
+## Two practical checks
 
-If none apply, say so in one phrase and move on.
+**Join budget.** Supply many candidates after an output cap is reached. Count visited candidates separately from emitted claims. If only output is bounded, describe that accurately. If a work limit applies, account before the next unit of work and propagate the cut. Include paths yielding zero results. Do not stop a scan early if doing so would silently change ranking or completeness.
 
-## Rules
+**Outline limit.** Establish whether length means UTF-8 bytes, scalar values, graphemes or another unit. For a positive maximum N test N−1, N and N+1 where representable, plus empty and multibyte text. Exercise alternate constructors and deserialization. Check whether validation before storage also needs a separate bound before input allocation. Verify the specified failure and unchanged state.
 
-- Preserve established performance characteristics unless the requested change justifies a tradeoff. If you trade, say what for what.
-- Establish invariants once at a trusted boundary and let later operations rely on them. A validated newtype at the edge is cheaper and clearer than a check in every loop iteration.
-- Do not introduce repeated validation, unnecessary cloning, extra allocations, or synchronization solely to satisfy a lint when an established invariant already guarantees correctness. Record the invariant instead (see `references/lints.md`).
-- Checked arithmetic, `get`, and newtypes are usually free or close to it, but "usually" is not a measurement. In a hot loop, look at what the change does.
-- Prefer borrowing to cloning, iterators to index loops, and reused buffers to per-call allocation, where the code stays clear.
-- Do not hold a lock across I/O or a long computation.
+Check zero capacity, exact exhaustion, arithmetic overflow and scope resets across pages, retries and workers. Saturation can hide overruns. Use checked accounting where an excess must be distinguished from exact capacity.
 
-## Measuring
+## Measure material changes
 
-- Measure consequential claims with a representative workload. "Should be faster" is not a result.
-- Use the project's existing benchmarks first. If none cover the path, a small targeted benchmark is acceptable; say that it is new and what it models.
-- Benchmark release builds. Run enough iterations to see the noise, and report it. Compare against the unchanged baseline on the same machine in the same session.
-- Report the workload, the before and after figures, and the machine. A result within the noise is `Inconclusive`, not a pass.
-- If a budget exists (latency, memory, throughput), check against it. If none exists and the path matters, report the measurement and let the owner decide.
+Inspect complexity, repeated validation, allocations, locking, database calls, startup and shutdown. Prefer borrowing and buffer reuse where clear. For inference distinguish model load, warm latency, batch throughput and peak device memory.
 
-## Reporting
-
-Put performance evidence under `Passed`, `Failed`, or `Inconclusive` like any other check. Put unmeasured concerns under `Residual risk`.
+Use an existing representative release benchmark when authorized. Compare the baseline and candidate on the same machine, toolchain, features, dataset and cache conditions. Repeat runs and report spread, workload and actual values. A difference within noise is inconclusive. Evaluate an explicit budget separately from relative change. Without a target, report the tradeoff and avoid inventing a threshold. Record unmeasured risks.

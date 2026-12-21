@@ -35,13 +35,19 @@ export const LANGUAGE_SKILLS = ['rust-power'];
 /** The on-demand reference files each language skill reads from its own `references/` directory. */
 const LANGUAGE_REFERENCES = {
   'rust-power': [
+    'adversarial-examples.md',
     'concurrency.md',
+    'contract-propagation.md',
     'contracts.md',
     'lints.md',
     'performance.md',
     'persistence.md',
+    'preservation.md',
     'review.md',
+    'state-transitions.md',
+    'type-design.md',
     'unsafe-ffi.md',
+    'verification-handoff.md',
     'verification.md',
   ],
 };

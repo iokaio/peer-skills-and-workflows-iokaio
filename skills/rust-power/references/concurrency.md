@@ -1,42 +1,27 @@
-# Concurrency and async
+# Concurrency, publication and cancellation
 
-## Locks
+Define which state must appear together, when an operation takes effect and which intermediate observations are allowed. Separate safety from progress. A correct result that can wait forever still violates a deadline.
 
-- When more than one lock exists, fix an acquisition order, document it where the locks are declared, and follow it everywhere. This prevents circular waits among the locks that follow the order. It does not prevent other deadlocks: a lock outside the order, re-locking a non-reentrant mutex, waiting on a channel or join handle while holding a guard, or a callback that takes a lock.
-- Hold a guard for the shortest span that keeps the invariant. Do not call unknown code, perform blocking I/O, or wait on another thread while holding one.
-- Compute fallible results first and write last, so a panic or early return cannot leave a half-applied update.
-- State what another thread can observe mid-operation, for example that reading two values one after the other may see a total that is briefly off.
+## Locks and atomics
 
-### Poisoning
+- Document the acquisition order near the locks. Check all paths including callbacks, error cleanup and destructors. Release in the order the invariant requires. Check joins, channel waits and recursive acquisition separately.
+- Prepare fallible work before changing shared state. Keep protection through the last dependent action. Avoid blocking I/O, foreign callbacks, arbitrary user code and long computation under a guard.
+- For a poisoned lock, propagate failure unless the protected invariant can be shown intact or repaired before reuse. Justify recovery locally. Absence of poisoning alone proves little.
+- For each atomic ordering, name the data published and which observation synchronizes access, or explain why the atomic value alone suffices. Multiple atomic reads can mix generations. Use a coherent snapshot, lock or validated protocol where necessary.
+- Treat unsafe Send or Sync implementations as critical. Review all safe paths that can mutate shared state.
 
-A poisoned lock means a thread panicked while holding it. Decide what that means for the data:
+## Publication example
 
-- Recover with `PoisonError::into_inner` when no critical section can panic partway through an update, or when the invariant can be validated or repaired before the data is reused.
-- Otherwise propagate the poison as an error.
+If a tree page must belong to the generation current at enqueue, identify the enqueue as the observable boundary. A check made after enqueue cannot retract the page. A check just before enqueue can still race with replacement.
 
-State the argument where you recover.
+Arrange a deterministic test using barriers or a controlled sender. Prepare generation A, pause, publish B and resume A. Inspect the first output and any receipt. Verify the contract permits the actual outcome, such as retry against B or a stale result with no page. Exercise the unchanged generation and contention paths.
 
-## Atomics
+Coordinate validation with the enqueue or use a protocol that binds the generation to the accepted result. Do not extend a blocking lock across network delivery. If the promised boundary is actual delivery, establish that separately.
 
-- Justify each `Ordering`. Do not default to `SeqCst` out of caution or to `Relaxed` out of optimism.
-- A sequence of atomic operations is not atomic as a whole. If two values must change together, use a lock or a single atomic that encodes both.
+## Async and shutdown
 
-## Async
+Avoid standard mutex guards across await points. Use a scoped critical section or a deliberate async synchronization design. Move blocking work off the executor. Bound queues, task counts and retries. Define behavior under backpressure and shutdown.
 
-- Do not hold a `std::sync` guard across an `.await`. Narrow the guard's scope, or deliberately use an async-aware lock and know that it permits suspension while held.
-- Do not block the executor: no blocking I/O, long computation, or `std::thread::sleep` on an async task. Move it to a blocking pool.
-- **Cancellation.** A future can be dropped at any `.await`. For each await point inside a state-changing operation, ask what state is left if execution never resumes. `select!` branches and timeouts cancel the losing futures.
-- Make multi-step mutations cancellation-safe: complete them in a task that is not cancelled with the caller, or structure them so each await point leaves consistent state.
-- Bound queues and concurrency. An unbounded channel or unbounded task spawning turns load into memory growth.
-- Shutdown is a contract: say what in-flight work does when shutdown begins.
+At each consequential await, consider a dropped future, a losing selection branch or a timeout. Check cleanup, durable state and whether detached work may still commit. Use consistent checkpoints or explicitly supervised completion. Test cancellation at controlled suspension points and confirm a later request progresses.
 
-## Unsafe concurrency
-
-`unsafe impl Send` or `Sync` needs the full treatment in `references/unsafe-ffi.md`: name the invariant that makes sharing sound and why it holds.
-
-## Testing
-
-- Use several threads per direction or role; one each often cannot produce the interleaving.
-- Give tests that could hang a timeout, held in one constant.
-- Stress tests sample interleavings. Report them as sampling, and list exhaustive tools (`loom`, ThreadSanitizer) under `Not run` when they were not used.
-- For cancellation, drop the future at each await point in a test and check the state afterward.
+Use multiple workers per competing role when needed. Keep timeouts centralized and bound hangs. Stress tests sample schedules. Report explored bounds for Loom and the exercised configuration for ThreadSanitizer when used. Record applicable missing checks.

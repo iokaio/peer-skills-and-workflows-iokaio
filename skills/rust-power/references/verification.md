@@ -1,66 +1,56 @@
-# Verification
+# Verify the behavior and challenge the test
 
-## What each check establishes
+Check execution authority first. A build-only assignment permits exactly the builds the project authorizes. Never run a test under a different command to evade that policy.
 
-| Check | Establishes | Does not establish |
-|---|---|---|
-| `cargo check` | Type, borrow, and trait correctness for the features and target checked | Behavior; other feature sets or platforms |
-| The same check under another feature set | That the combination builds and passes | Combinations not run |
-| `cargo clippy` | Absence of the enabled lint patterns | That flagged-free code is correct |
-| Example tests | Behavior on the cases written | Behavior on other inputs |
-| Property tests | The property on sampled inputs | The property on all inputs; that the property is the right one |
-| Reference model | Agreement with the model | That the model is right |
-| Differential test | Two implementations agree | That either matches the specification |
-| Miri | No detected undefined behavior on executed paths | Unexecuted paths; FFI behavior |
-| Kani or another verifier | The asserted property within the stated bounds | Properties not asserted; behavior beyond the bounds |
-| Stress test | No failure on sampled interleavings | Absence of races or deadlocks |
+## Select independent evidence
 
-Rust has no general built-in deductive verifier, but external tools exist. Use the ones the project already has; propose others at Tier 3 where they fit.
+- For a defect, reproduce the original failure using the same test against an authorized baseline when feasible. Confirm the expected failure reason and verify the correction.
+- For a transformation, compare against a small independent model, an explicit fixture or a property derived from the contract. A round trip can hide two matching mistakes. Include a known external value.
+- For state changes, assert the observable return, effects and preserved state. For budgets instrument the unit being constrained.
+- For integration, select the real consumer and relevant feature or target. Use the repository's commands and pinned toolchain. Record scope and omitted configurations.
 
-When a crate defines Cargo features, a check covers only the active set. At Tier 2 and 3, run the checks under each feature combination the project supports and that your change can affect, commonly the default set and `--no-default-features`. Use `--all-features` only where the features can be enabled together; mutually exclusive features, such as alternative backends, cannot. List combinations you did not run under `Not run`.
+Example command patterns for an authorized Cargo project, with placeholders replaced from the actual workspace:
 
-## Independent evidence
+```sh
+cargo test -p PACKAGE --lib MODULE::TEST -- --exact
+cargo test -p PACKAGE --test TARGET TEST_PATH -- --exact
+```
 
-- **Reproduce first.** For a defect, write the failing test before the fix and watch it fail for the reported reason.
-- **Reference model.** Compare against an obviously correct slow version or a well-known library.
-- **Properties.** Round-trips, invariants kept by every operation, preservation of unrelated state, agreement with the model. Use `proptest` or `quickcheck` if the project has one; adding a dev-dependency follows project policy.
-- **Boundaries.** Empty, one element, maximum values, zero, the overflow edge, non-ASCII text.
-- **Preservation.** Populate unrelated state, run the operation, including a failing run and a repeated run, and compare.
-- **Fuzzing.** Propose `cargo fuzz` for parsers of untrusted input.
+Check test names and counts in the output. A successful process that ran zero selected tests is inconclusive. A build with `--no-run` establishes compilation only for the selected artifacts. Check whether project policy allows that build. Use the project suite at its assigned stage.
 
-### The oracle deserves more scrutiny than the code
+## Deliberate break procedure
 
-A reference model that silently overflows or truncates can validate a defective implementation. Write oracle arithmetic in a wider type or with checked operations, and do not blanket-allow arithmetic and cast lints over test code that computes expected values.
+1. State the defect, exact test and expected failing observation first. Prefer the historical bug when the corrected candidate and fixture can be compared safely.
+2. In an authorized disposable copy of the exact candidate, including relevant uncommitted changes, establish a passing control. Isolate output directories and fixtures. Never modify a shared checkout, real data or live services for this exercise.
+3. Change one behavior in that copy while leaving the test intact. For example, treat a truncated singleton as unique. Keep the variant compilable. Avoid undefined behavior, hazardous effects and changes to real access controls. Use a safe simulation when necessary and state its limits.
+4. Run the same test with identical settings. Confirm it fails on the predicted assertion. A build error, unrelated panic, timeout or wrong assertion is inconclusive. A passing test against a verified behavior-changing variant means the challenge failed. Improve the fixture or assertion and repeat.
+5. Restore the exact candidate in isolation, verify the diff against the saved candidate and rerun the control. Discard only owned temporary artifacts. Never commit the variant or overwrite concurrent edits.
 
-## Deliberate-break testing
+Count the challenge as PASS only with a passing candidate, expected failure and passing restored candidate. A baseline regression test alone establishes only the observed comparison. Transfer any missing challenge if safe execution is unavailable.
 
-For significant or critical behavior, identify a plausible implementation defect that would violate the contract, and demonstrate that the test suite detects it.
+## Evidence status
 
-1. **Choose a plausible defect**: reversed lock order, a dropped bounds check, an off-by-one in a scope filter, a skipped rollback. Not a random edit.
-2. **Snapshot and isolate.** Before breaking anything, capture the intended change exactly: a scratch commit, a saved patch (`git diff > intended.patch`), or a separate git worktree or scratch copy to do the break in. Never overwrite unrelated work, never touch shared databases or services, and never run a mutation where another agent is building.
-3. **Break and run** the specific test meant to catch it.
-4. **Check the reason.** The intended test must fail because of the defect. A compile error shows nothing about the test. A failure from an unrelated timeout or a different assertion shows very little. Record such a result as inconclusive.
-5. **Restore** the correct code and confirm it matches the snapshot byte for byte, including any timeout constant you shortened for the break. Then rerun the test to a pass.
-6. **Report** the defect tried and the result under `Passed`, or under `Inconclusive` if step 4 did not hold.
+| Status | Meaning |
+| --- | --- |
+| PASS | The named check ran and established its scoped expectation. |
+| FAIL | The check contradicted the expectation. Record the input and actual result. |
+| INCONCLUSIVE | Execution produced insufficient evidence, including the wrong failure or unreliable setup. |
+| NOT RUN | No execution. Give reason, next action and responsible role for required work. |
 
-Notes:
+Keep failed build evidence separate from unexecuted behavior tests. Call a failure pre-existing only with comparable baseline evidence. Preserve failing output and any seeds. Rerun affected checks after changes and identify stale evidence.
 
-- A test that passes against a broken implementation may still check other valid properties. It fails to detect that one violation; strengthen it or add a test.
-- Concurrency tests are the common weak case. One thread per direction often cannot produce the interleaving; use several, and give the test a timeout held in one constant so it can be shortened for the break.
-- Prefer controlled fault injection (a failing writer, a full disk stub, a cancelled future) to editing production code when the property is about failure handling.
-- One meaningful mutation at Tier 2. At Tier 3, one for each critical guarantee.
+## Scope and independence
 
-## Classifying results
+For Tiers 2–3 cover affected supported configurations. Check defaults, supported no-default builds and relevant individual backends. Combine all features only if compatible. List omitted targets and configurations. Use existing property or model tools first. Consider controlled generated parser inputs and boundary fixtures where appropriate. Follow project policy for dependencies.
 
-| Outcome | Meaning |
-|---|---|
-| Passed | The check ran to completion and succeeded. |
-| Failed | The check ran and reported a failure. |
-| Inconclusive | The check ran but its result does not settle the question: flaky, timed out, failed for an unrelated reason, or passed without exercising the behavior. |
-| Not run | The check did not run. State why: unavailable tool, unavailable platform, out of scope. |
+Audit expected values independently. Compute answers in a wider or checked domain. Check empty, singleton, zero, maximum, overflow edges and multibyte input where applicable. A slow reference that silently truncates can approve the same bug. Prefer controlled error injection for failure handling. Confirm restored files byte for byte, including test settings.
 
-Never report an inconclusive result as a pass.
+| Evidence | How far the conclusion reaches |
+| --- | --- |
+| Cargo check or Clippy | Selected build constraints or enabled diagnostics |
+| Property tests or stress | Sampled values or schedules |
+| Differential comparison | Agreement on exercised inputs, subject to shared errors |
+| Miri | Supported executed paths in the interpreter |
+| Bounded verification such as Kani | Stated properties, assumptions and exploration bounds |
 
-## Showing that a failure is pre-existing
-
-A diagnostic on a line you did not edit can still be caused by your change. To call a failure pre-existing, run the same check on the unchanged baseline in a temporary git worktree at the base commit, and observe the same failure. Do not use `git stash` for this: it changes the working tree and can collide with other work in progress. If the baseline run is not possible, or would mean a second full build of a large workspace that nobody asked for, report the failure as `Failed (origin unverified)` and say that the baseline was not run.
+To attribute an existing failure, compare the same command, inputs and environment on the unchanged starting revision in an isolated worktree when permitted. Avoid stashing concurrent edits. If the baseline is too expensive or prohibited, record FAIL with origin unverified and the baseline as NOT RUN.
