@@ -1,14 +1,25 @@
 # rust-power: contract-driven Rust engineering for coding agents
 
-Version 4.1, 20 December 2026. Version 4.0 succeeded `rust-contracts` 3.1 and
-incorporated Tyler Jensen's review. Version 4.1 followed a second review of 4.0.
+The maintained package was replaced on 20 December 2026 by a restructured
+source with no version number. It follows version 4.1, which followed version
+4.0. Version 4.0 succeeded `rust-contracts` 3.1 and incorporated Tyler
+Jensen's review. Version 4.1 followed a second review of 4.0. The sections
+on 4.0 and 4.1 below describe those versions, not the current files.
 
 ## Summary
 
-`rust-power` asks coding agents to establish a change's intended contract,
-preserve compatibility, verify in proportion to risk, and report what their
-evidence establishes and where it falls short. Agents load eight references
-from the 133-line core as their tasks require.
+`rust-power` asks coding agents to make a change's contract testable before
+editing, trace each promise to the consumer that observes it, preserve
+neighboring behavior, verify in proportion to risk, and hand off checks their
+role may not run. Agents load fourteen references from the 71-line core as
+their tasks require.
+
+The current package reorganizes the core into four steps: role, authority and
+risk; a testable contract map; implementation and retracing; and verification
+and reporting. Each tier now states its trigger and minimum work in one row.
+Six references are new: adversarial examples, contract propagation,
+preservation, state transitions, type design and verification handoff. The
+source records no agent trials of it.
 
 Version 3.1 taught defensive Rust at the function level. Version 4.0 puts
 required behavior first and adds preservation, failure and recovery,
@@ -27,26 +38,32 @@ inherited a root lint, and `--locked` failed on a crate with no lockfile.
 
 | File | Lines | Responsibility |
 |---|---:|---|
-| [`SKILL.md`](../../skills/rust-power/SKILL.md) | 133 | Principles, workflow, risk tiers, contract questions, compatibility rule, report format, index of references |
-| [`references/contracts.md`](../../skills/rust-power/references/contracts.md) | 108 | Contract levels, preservation, types, ownership limits, conversions, operator obligations, untrusted input, interface changes |
-| [`references/verification.md`](../../skills/rust-power/references/verification.md) | 66 | What each check establishes, independent evidence, oracle scrutiny, deliberate-break procedure, result classes, baseline evidence |
-| [`references/persistence.md`](../../skills/rust-power/references/persistence.md) | 53 | Failure questions, guarantee table, transactions, formats, migrations, fault injection |
-| [`references/concurrency.md`](../../skills/rust-power/references/concurrency.md) | 42 | Lock order and its limits, poisoning, atomics, async, cancellation, testing |
-| [`references/unsafe-ffi.md`](../../skills/rust-power/references/unsafe-ffi.md) | 38 | Safety obligations, FFI assumptions, verification |
-| [`references/performance.md`](../../skills/rust-power/references/performance.md) | 37 | Resource contracts, rules, measurement |
-| [`references/lints.md`](../../skills/rust-power/references/lints.md) | 104 | Three lint categories, configurations, exceptions, test code |
-| [`references/review.md`](../../skills/rust-power/references/review.md) | 55 | Independent contract review, review order, multi-agent coordination |
+| [`SKILL.md`](../../skills/rust-power/SKILL.md) | 71 | Role, authority and risk tiers; contract map; implementation and retracing; verification and report; index of specialized references |
+| [`references/contracts.md`](../../skills/rust-power/references/contracts.md) | 47 | Observation point, worked example, Rust operations that need a bound, progress and input bounds |
+| [`references/contract-propagation.md`](../../skills/rust-power/references/contract-propagation.md) | 25 | Tracing a fact from producer to every consumer, with a worked example |
+| [`references/adversarial-examples.md`](../../skills/rust-power/references/adversarial-examples.md) | 16 | Choosing a counterexample that separates a plausible wrong implementation |
+| [`references/state-transitions.md`](../../skills/rust-power/references/state-transitions.md) | 25 | Retries, second transitions and histories that affect the outcome |
+| [`references/preservation.md`](../../skills/rust-power/references/preservation.md) | 24 | Protecting neighboring behavior during a fix, compatibility checks |
+| [`references/type-design.md`](../../skills/rust-power/references/type-design.md) | 46 | Types that stop callers bypassing validation or dropping information |
+| [`references/verification.md`](../../skills/rust-power/references/verification.md) | 56 | Independent evidence, deliberate-break procedure, evidence status, scope and independence |
+| [`references/verification-handoff.md`](../../skills/rust-power/references/verification-handoff.md) | 38 | Transferring a check the assigned role cannot run, for writers, verifiers and coordinators |
+| [`references/persistence.md`](../../skills/rust-power/references/persistence.md) | 28 | Write boundary, interruption testing, formats and migration |
+| [`references/concurrency.md`](../../skills/rust-power/references/concurrency.md) | 27 | Locks and atomics, publication, async and shutdown |
+| [`references/unsafe-ffi.md`](../../skills/rust-power/references/unsafe-ffi.md) | 29 | Local soundness, foreign boundaries, safe verification |
+| [`references/performance.md`](../../skills/rust-power/references/performance.md) | 26 | Resource limits, two practical checks, measurement |
+| [`references/lints.md`](../../skills/rust-power/references/lints.md) | 48 | New crate defaults, focused inspection, test code and final checks |
+| [`references/review.md`](../../skills/rust-power/references/review.md) | 31 | Reviewer role, findings and corrections, division of responsibility, coordination |
 
 The maintained files live under [`skills/rust-power/`](../../skills/rust-power/).
 See the [installation guide](../installation.md) for package and linked-checkout installation.
 
 ### Source adaptations
 
-The eight reference files match the version 4.1 source fences byte for byte.
-The core adds one sentence under [Reference files](../../skills/rust-power/SKILL.md#reference-files)
-directing agents to report the path of an unreadable required reference and
-pause the work that depends on it. [AW-SK-CT1](../qualities/skill-context.md#aw-sk-ct1)
-requires an explicit recovery or reporting path when required material is missing.
+None. All fifteen files match the source package byte for byte. The core's
+[specialized references](../../skills/rust-power/SKILL.md#specialized-references)
+section tells agents to report the path of an unavailable guide and leave
+dependent claims open, which meets [AW-SK-CT1](../qualities/skill-context.md#aw-sk-ct1)
+without the sentence the 4.1 adaptation added.
 
 ## How the first review was incorporated (4.0)
 

@@ -249,13 +249,19 @@ test('the language check requires all rust-power references', () => {
   const { errors, out } = capture();
   assert.equal(checkLinks({ sourceRoot, scopes, sets, out }), false, 'the core alone is insufficient');
   const references = [
+    'adversarial-examples.md',
     'concurrency.md',
+    'contract-propagation.md',
     'contracts.md',
     'lints.md',
     'performance.md',
     'persistence.md',
+    'preservation.md',
     'review.md',
+    'state-transitions.md',
+    'type-design.md',
     'unsafe-ffi.md',
+    'verification-handoff.md',
     'verification.md',
   ];
   for (const file of references) {
