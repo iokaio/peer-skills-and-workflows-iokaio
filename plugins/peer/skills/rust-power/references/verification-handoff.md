@@ -6,7 +6,7 @@ Use this when the assigned role cannot run a required check. Follow the project'
 
 Identify the exact candidate, test selector, environment, expected observation, control and reason execution is pending. Include the challenge and the assertion it should trip. If approval or capacity is missing, state it. Use an actual assigned role or mark the owner unassigned. Never imply someone accepted work without evidence.
 
-Example for an AIRK-style decision that reserves execution for the phase verifier. Replace illustrative values with actual ones. Apply Decision 181 only if it governs this assignment.
+This example assumes the project reserves execution for the phase verifier. Replace the example policy, roles and checks with those that govern the assignment.
 
 ```yaml
 id: lookup-uniqueness
@@ -14,7 +14,7 @@ candidate: "<frozen revision or immutable patch identifier>"
 contract: "A partial singleton cannot establish uniqueness."
 scope: "report adapter, default features, project toolchain"
 status: NOT RUN
-reason: "Decision 181 reserves execution for phase verification"
+reason: "The project reserves execution for phase verification"
 owner: phase-verifier
 required_for: phase-acceptance
 checks:

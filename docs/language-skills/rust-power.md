@@ -59,7 +59,8 @@ See the [installation guide](../installation.md) for package and linked-checkout
 
 ### Source adaptations
 
-None. All fifteen files match the source package byte for byte. The core's
+The verification handoff example uses a generic project policy in place of
+the source project's name and decision number. The core's
 [specialized references](../../skills/rust-power/SKILL.md#specialized-references)
 section tells agents to report the path of an unavailable guide and leave
 dependent claims open, which meets [AW-SK-CT1](../qualities/skill-context.md#aw-sk-ct1)

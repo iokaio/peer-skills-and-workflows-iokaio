@@ -102,8 +102,9 @@ Claude Code installs each versioned archive under its cache; Codex replaces its
 place. Start a new session after updating; hot reload is unverified. The
 migration from the old repository-root plugin removes its installed Git
 metadata and changes its content fingerprint, so Codex users should expect to
-review the three hooks once for this update. Further payload changes can
-require another review; routine marketplace Git activity should not.
+review the three hooks once for this update. A changed bundled script can
+require [another review](https://learn.chatgpt.com/docs/hooks#plugin-bundled-hooks)
+even when the command stays the same. Check `/hooks` after an update.
 When an update changes the instructions, tools or plugin metadata, a bound
 checkout reports its workflow source as changed: run `bind-agent-workflow` to
 refresh the binding. Recorded paths of active succession chains are kept for
@@ -376,6 +377,9 @@ serialize outside editors. `check` verifies definitions, not runtime trust or
 actual delivery. Review each new or changed Codex definition in `/hooks`, then
 verify live delivery. Project-local hook copies may run alongside user hooks;
 review obsolete copies before enabling both.
+Codex can change its transcript format. After a client update, compare a
+real reminder against the session's `observe` result before relying on
+automatic counts. See the [Codex hook input fields](https://learn.chatgpt.com/docs/hooks#common-input-fields).
 The [successor mechanics](../skills/successor/references/mechanics.md#hook-reminders)
 owns hook verification and recovery. The installer never changes trust records.
 

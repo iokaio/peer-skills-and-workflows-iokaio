@@ -74,7 +74,7 @@ as complete. Non-executable work uses explicit inspection conditions.
 
 The peer skills need Orca, but no plan or workflow binding. Companion selection
 follows [peer-review's field precedence](skills/peer-review/SKILL.md#establish-the-review):
-explicit requests, layered role assignments and compatible participant preferences. See [the role table](IOKA.md). Peer agreement preserves
+explicit requests, layered role assignments and compatible participant preferences. See [the role table](IOKAIO.md). Peer agreement preserves
 existing execution, publication and formal review gates. The skills own their
 protocol; [acceptance scenarios](tests/skills/scenarios) exercise
 its boundaries.
@@ -123,7 +123,7 @@ For a fresh machine with Node.js 22+ and Git 2.31+ run these from the clone.
 .\install.ps1 doctor -Live
 ```
 
-Without PowerShell use `node tools/ioka.mjs setup-orca` and `node tools/ioka.mjs doctor --live`.
+Without PowerShell use `node tools/setup.mjs setup-orca` and `node tools/setup.mjs doctor --live`.
 Run `doctor` first on existing systems. For Orca follow the
 [ADE setup guide](docs/orca-ade.md). Use one installation mode per engine.
 The [installation reference](docs/installation.md) covers custom scopes, plugin

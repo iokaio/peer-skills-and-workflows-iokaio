@@ -340,6 +340,25 @@ Windows command shells. It refuses unsafe Windows metacharacters instead of
 emitting an ambiguous command. Check the runtime's actual shell when installing
 on Windows; an adapter test on another OS does not establish that integration.
 
+### Recover a missing or failed Codex reminder
+
+Keep the existing chain and counts. Check the recorded owner and run
+`observe` from that session as described in [Check, change and finish](#check-change-and-finish).
+If you cannot establish the owner or the counts, report the blocker before
+starting another batch. Do not reinitialize the task.
+
+| Symptom | What to check |
+| --- | --- |
+| No reminder | Check the session pointer with `find` and confirm one source for each event in `/hooks`. Ask the operator to review pending trust. An unregistered, disabled or completed session returns `{}`. |
+| PowerShell parse error or missing command | Compare the discovered command with the installed source. A linked command invokes the quoted executable with `&`. Repair it through the installer. Codex expands the plugin root before launching a packaged command. |
+| `EISDIR` at a drive letter | Check the helper revision and whether the transcript has a Windows `\\?\` prefix. Update the source that supplied the hook. For an explicit log, verify the ordinary path identifies the same root session before using it. |
+| `.lock` and `EEXIST` | The hook retries acquisition for up to 300 ms of waiting. Let the other writer finish and repeat `observe`. Follow the lock ownership checks above if the file persists. |
+| Transcript differs | Compare the session ID and recorded log with the event's file. A copy with matching contents cannot stand in for the owner's transcript. Preserve both and report an unresolved mismatch. |
+| Counts lag or the last record is incomplete | Repeat `observe` after the host writes the event. Keep the previous count until the log establishes the new one. |
+
+After recovery, compare a real reminder with the direct observation. Keep
+explicit checks in place while live delivery remains unverified.
+
 ## Transfer commands
 
 Capture the task's source instructions and write `continuation.md` first, then:
