@@ -1,6 +1,6 @@
 # Reliability
 
-Authority: `quality:corrabora/core-qualities/reliability`
+Authority: `quality:corrobora/core-qualities/reliability`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ The subject behaves predictably, remains available within a stated failure model
 
 **Stability and predictability.** Repeated, concurrent, reordered, and retried inputs produce outcomes within an explicit accepted set, including any permitted nondeterminism.
 
-- Stable identifier: `quality:corrabora/core-qualities/reliability#RL1`
+- Stable identifier: `quality:corrobora/core-qualities/reliability#RL1`
 - Applicability: `fact:portable/concurrency-control-change` is present
 - Scenario prompts:
   - Exercise duplicates, reordered delivery, concurrency, and retries where the interface admits them.
@@ -24,7 +24,7 @@ The subject behaves predictably, remains available within a stated failure model
 
 **Availability.** The subject serves within a stated failure model that names tolerated faults, service-limiting faults, and restart posture.
 
-- Stable identifier: `quality:corrabora/core-qualities/reliability#RL2`
+- Stable identifier: `quality:corrobora/core-qualities/reliability#RL2`
 - Applicability: always considered
 - Scenario prompts:
   - Introduce each named failure mode while exercising consumer-visible eligible events.
@@ -36,7 +36,7 @@ The subject behaves predictably, remains available within a stated failure model
 
 **Fault tolerance and graceful degradation.** When a dependency fails or misbehaves, the subject exhibits a designed bounded response such as shedding, queuing, retry, disclosed staleness, or loud refusal.
 
-- Stable identifier: `quality:corrabora/core-qualities/reliability#RL3`
+- Stable identifier: `quality:corrobora/core-qualities/reliability#RL3`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise a dependency-fault matrix covering timeout, refusal, lag, malformed response, and recovery where relevant.
@@ -48,7 +48,7 @@ The subject behaves predictably, remains available within a stated failure model
 
 **Recoverability.** After interruption at any admitted point, the subject returns to a recognized correct state and completes, compensates, or reports in-flight work without silent partial effect.
 
-- Stable identifier: `quality:corrabora/core-qualities/reliability#RL4`
+- Stable identifier: `quality:corrobora/core-qualities/reliability#RL4`
 - Applicability: `fact:portable/persisted-state-change` is present
 - Scenario prompts:
   - Interrupt each persisted transition point and restart under permitted duplicate delivery.

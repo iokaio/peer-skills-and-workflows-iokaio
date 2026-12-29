@@ -9,13 +9,15 @@ import {
   hook,
   hookConfig,
   initialize,
-  lookup,
+  lookupCaller,
   readChain,
+  recordedParticipant,
   register,
   report,
   update,
 } from './lib/successor.mjs';
 import { readSources } from './lib/successor-instructions.mjs';
+import { parseHookInput } from './lib/successor-hook-events.mjs';
 import { ENGINES, environmentSession } from './lib/succession.mjs';
 
 const help = `Usage: node tools/successor.mjs <command> [options]
@@ -48,7 +50,9 @@ const help = `Usage: node tools/successor.mjs <command> [options]
        --nonce <nonce> --revision <nonnegative integer> --expected-acknowledged-revision <nonnegative integer>
   register --root <root> --engine <engine> [--session <id>]
   find --engine <engine> [--session <id>]
-  hook --engine <engine>                 JSON event on stdin; hook JSON on stdout
+  hook --engine <engine> [--event <copilot event>]
+                                      JSON event on stdin; hook JSON on stdout;
+                                      Copilot hooks pass --event sessionStart|userPromptSubmitted|agentStop
   hook-config --engine <engine>          prints config fragment; edits no settings
   --help
 
@@ -88,6 +92,7 @@ try {
     options: Object.fromEntries(
       [
         'engine',
+        'event',
         'workspace',
         'task',
         'storage',
@@ -171,15 +176,16 @@ try {
   }
   if (command === 'hook') {
     print(
-      hook(v.engine, JSON.parse(fs.readFileSync(0, 'utf8')), {
+      await hook(v.engine, parseHookInput(v.engine, fs.readFileSync(0)), {
         skill: path.resolve(path.dirname(script), '../skills/successor/SKILL.md'),
+        eventName: v.event,
       }),
     );
     process.exit(0);
   }
   if (command === 'find') {
     const c = caller();
-    const s = lookup(c.engine, c.session);
+    const s = lookupCaller(c.engine, c.session);
     print(s ? report(s) : null);
     process.exit(0);
   }
@@ -238,14 +244,16 @@ try {
     if (command === 'status') state = readChain(root);
     else if (command === 'register') {
       state = readChain(root);
-      const c = caller();
+      const c = recordedParticipant(state, caller());
       if (![state.owner, state.transfer?.successor].some((x) => x?.engine === c.engine && x?.session === c.session))
         throw new Error('only the owner or confirmed successor may register');
       register(state, c);
     } else
       state = update(
         root,
-        command === 'accept' ? currentSession({ engine: v.engine, session: v.session, log: v.log }) : caller(),
+        command === 'accept'
+          ? currentSession({ engine: v.engine, session: v.session, log: v.log })
+          : recordedParticipant(readChain(root), caller()),
         command,
         {
           compactions: number('compactions'),

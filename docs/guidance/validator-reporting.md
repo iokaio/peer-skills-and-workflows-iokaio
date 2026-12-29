@@ -2,7 +2,7 @@
 
 A validator over checked-in records reports every independent defect it finds
 in one pass. This repository adopts the
-[shared validator-reporting clauses](https://github.com/corrabora/shared-lints/blob/main/docs/guidance/validator-reporting.md)
+[shared validator-reporting clauses](https://github.com/corrobora-io/shared-lints/blob/main/docs/guidance/validator-reporting.md)
 for the house lints, their configuration and the commit validator, and
 records below where older validators fall short.
 

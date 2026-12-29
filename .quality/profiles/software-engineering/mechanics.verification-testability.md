@@ -1,6 +1,6 @@
 # Verification Testability
 
-Authority: `mechanics:corrabora/software-engineering/verification-testability`
+Authority: `mechanics:corrobora/software-engineering/verification-testability`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ Portable proof obligations for named seams, meaningful substitutes, owning-tier 
 
 **Named controllable seams.** Every substitutable or effectful boundary has a stable name and a controllable seam.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/verification-testability#VT1`
+- Stable identifier: `mechanics:corrobora/software-engineering/verification-testability#VT1`
 - Applicability: always considered
 - Scenario prompts:
   - Replace or control each effectful boundary while exercising the behavior that consumes it.
@@ -24,7 +24,7 @@ Portable proof obligations for named seams, meaningful substitutes, owning-tier 
 
 **Meaningful independent substitutes.** Where substitution is claimed, the seam is exercised by more than one meaningful independently implemented substitute; no interface is required without that claim, and a canned mock or second label over one implementation is not independent.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/verification-testability#VT2`
+- Stable identifier: `mechanics:corrobora/software-engineering/verification-testability#VT2`
 - Applicability: `fact:portable/implementation-language-declared` is present
 - Scenario prompts:
   - Run the same observable contract scenario through each meaningful substitute.
@@ -36,7 +36,7 @@ Portable proof obligations for named seams, meaningful substitutes, owning-tier 
 
 **Proof at the owning collaborator tier.** Each proof lives at the collaborator tier that owns the behavior and the real collaborators it exercises, without prescribing a repository-specific tier roster.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/verification-testability#VT3`
+- Stable identifier: `mechanics:corrobora/software-engineering/verification-testability#VT3`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise the claim at the lowest boundary that still includes every collaborator the claim depends on.
@@ -48,7 +48,7 @@ Portable proof obligations for named seams, meaningful substitutes, owning-tier 
 
 **Controlled failure and nondeterminism.** Failures and nondeterminism that affect a behavioral claim are inducible, observable, and controllable.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/verification-testability#VT4`
+- Stable identifier: `mechanics:corrobora/software-engineering/verification-testability#VT4`
 - Applicability: always considered
 - Scenario prompts:
   - Induce each relevant failure and scheduling or time variation without relying on chance.
@@ -60,7 +60,7 @@ Portable proof obligations for named seams, meaningful substitutes, owning-tier 
 
 **Complete scenario classes.** Verification covers happy, failure, boundary, seam, and concurrency scenarios whenever each class is relevant to the claim.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/verification-testability#VT5`
+- Stable identifier: `mechanics:corrobora/software-engineering/verification-testability#VT5`
 - Applicability: always considered
 - Scenario prompts:
   - Execute one representative scenario from every class relevant to the behavior.
@@ -72,7 +72,7 @@ Portable proof obligations for named seams, meaningful substitutes, owning-tier 
 
 **Cross-substitute conformance.** A claim spanning substitutes has wired conformance or parity scenarios and independent implementation proof; generic scenario wiring remains distinct from a product-specific implementation's claim proof.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/verification-testability#VT6`
+- Stable identifier: `mechanics:corrobora/software-engineering/verification-testability#VT6`
 - Applicability: `fact:portable/implementation-language-declared` is present
 - Scenario prompts:
   - Run the same conformance scenario against each independent implementation and inject a defective substitute.
@@ -84,7 +84,7 @@ Portable proof obligations for named seams, meaningful substitutes, owning-tier 
 
 **Bidirectional claim-to-gate trace.** Every behavioral claim traces to factual verification and acceptance gates in both directions without depending on workflow phase, hook, role, or lifecycle vocabulary.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/verification-testability#VT7`
+- Stable identifier: `mechanics:corrobora/software-engineering/verification-testability#VT7`
 - Applicability: always considered
 - Scenario prompts:
   - Select a claim and a gate independently and trace each to its reciprocal evidence relationship.
@@ -96,7 +96,7 @@ Portable proof obligations for named seams, meaningful substitutes, owning-tier 
 
 **Preserved behavioral baseline.** An established behavioral baseline is retained unless an intentional change is named and the changed behavior is re-proven.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/verification-testability#VT8`
+- Stable identifier: `mechanics:corrobora/software-engineering/verification-testability#VT8`
 - Applicability: always considered
 - Scenario prompts:
   - Run retained regression scenarios and one deliberately changed scenario against the current subject.

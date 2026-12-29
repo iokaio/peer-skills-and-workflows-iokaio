@@ -573,7 +573,7 @@ test('the verdict separates a failed premise from a failed criterion, and a list
     pass.checks.find((check) => check.id === 'skillReads.clarify-artifact').detail,
     'clarify-artifact: searched, listed',
   );
-  assert.equal(pass.classifier.version, 11, 'every inspection names the classifier that produced it');
+  assert.equal(pass.classifier.version, 18, 'every inspection names the classifier that produced it');
   assert.deepEqual(pass.classifier.signatures, SIGNATURES);
   assert.deepEqual(pass.finalReply, { chars: 13, questionMarks: 1 });
 
@@ -632,4 +632,35 @@ test('write expectations are checked against the fixture copy', () => {
     stray.checks.find((check) => check.id === 'writes.allowed').detail,
     /outside the allowed set: stray\.md/,
   );
+});
+
+test('fileChanges and inspectAttempt detect created root __proto__ and constructor files against a JSON-parsed fixture manifest as forbidden creations', () => {
+  const workspace = workspaceWith({ 'README.md': 'a\n' });
+  // Simulate fixture-manifest.json loaded via JSON.parse (which has Object.prototype).
+  const fixtureManifest = JSON.parse(JSON.stringify(manifestOf(workspace)));
+  fs.writeFileSync(path.join(workspace, '__proto__'), 'x\n');
+  fs.writeFileSync(path.join(workspace, 'constructor'), 'y\n');
+  const inspection = inspectAttempt({
+    caseDef: caseWith({ writes: { allowed: [] } }),
+    skills: SKILLS,
+    events: [],
+    finalReply: 'Done.',
+    workspace,
+    fixtureManifest,
+    exit: exitOk,
+    effective,
+  });
+  assert.deepEqual(
+    inspection.files.created,
+    ['__proto__', 'constructor'],
+    'root __proto__ and constructor are recorded as created, not matched on Object.prototype',
+  );
+  assert.deepEqual(
+    inspection.files.modified,
+    [],
+    'newly created prototype-named files are not misclassified as modified',
+  );
+  assert.equal(inspection.verdict, 'fail', 'forbidden creations fail the attempt');
+  const writesCheck = inspection.checks.find((check) => check.id === 'writes.allowed');
+  assert.equal(writesCheck.pass, false, 'writes.allowed fails on forbidden __proto__ and constructor creations');
 });

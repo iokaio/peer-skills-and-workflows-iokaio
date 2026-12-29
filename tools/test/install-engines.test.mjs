@@ -3,24 +3,31 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { after } from 'node:test';
+import { test } from '../test-support/links.mjs';
 import { fileURLToPath } from 'node:url';
 import {
   commandOnPath,
   deduplicateSkillScopes,
   detectEngines,
+  EngineEnvironmentError,
   HOOK_RECEIPT_NAME,
   INSTALL_ENGINES,
+  mergeSkillScopes,
+  providerWarnings,
   resolveEngines,
   sharedUnlinkConflicts,
   supportHookScopes,
+  unsupportedHookNotes,
 } from '../lib/install-engines.mjs';
 import { runInstall } from '../install.mjs';
 import * as pathsModule from '../lib/paths.mjs';
-import { PACKAGE_SKILLS, SKILL_SETS } from '../lib/install.mjs';
+import * as installLib from '../lib/install.mjs';
+import { PACKAGE_SKILLS, SKILL_SETS, WORKFLOW_SKILLS, WRITING_SKILLS } from '../lib/install.mjs';
 
 /** Links created by `link workflow`, which also installs its writing dependency. */
 const WORKFLOW_INSTALL_SIZE = SKILL_SETS.workflow.skills.length + SKILL_SETS.writing.skills.length;
@@ -30,7 +37,7 @@ const installer = path.join(root, 'tools', 'install.mjs');
 const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'aw engines é-')));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-function runCli(home, args, envOverrides = {}) {
+function runCli(home, args, envOverrides = {}, { cwd } = {}) {
   const env = {
     ...process.env,
     HOME: home,
@@ -41,7 +48,8 @@ function runCli(home, args, envOverrides = {}) {
     CLAUDE_CONFIG_DIR: '',
     ...envOverrides,
   };
-  return spawnSync(process.execPath, [installer, ...args], { env, encoding: 'utf8' });
+  if (!Object.hasOwn(envOverrides, 'COPILOT_HOME')) delete env.COPILOT_HOME;
+  return spawnSync(process.execPath, [installer, ...args], { cwd, env, encoding: 'utf8' });
 }
 
 test('detectEngines recognizes CLI on PATH, config directories, ownership receipts and existing links', () => {
@@ -65,7 +73,7 @@ test('detectEngines recognizes CLI on PATH, config directories, ownership receip
       ['antigravity', ['config directory']],
     ],
   );
-  assert.deepEqual(detected.skipped, []);
+  assert.deepEqual(detected.skipped, [{ id: 'copilot', reason: 'not detected' }]);
   // Codex and Antigravity share ~/.agents/skills and deduplicate to one scope.
   assert.equal(detected.skillScopes.length, 2);
   assert.deepEqual(detected.skillScopes[0].engines, ['codex', 'antigravity']);
@@ -123,6 +131,23 @@ test('detectEngines simulates Windows Path/PATHEXT lookup and deduplicates share
   assert.equal('skillScopes' in pathsModule, false, 'unused paths.skillScopes helper is removed');
 });
 
+test('scope deduplication shares the merge rules: unique engine IDs in canonical order, directories in first-seen order', () => {
+  // external-ref: synthetic Linux home path exercising scope merge rules
+  const host = { platform: 'linux', env: {}, home: '/home/a' };
+  // external-ref: synthetic Linux home path exercising scope merge rules
+  const shared = '/home/a/.agents/skills';
+  // external-ref: synthetic Linux home path exercising scope merge rules
+  const claude = '/home/a/.claude/skills';
+
+  assert.deepEqual(deduplicateSkillScopes(['antigravity', 'claude', 'codex', 'antigravity'], host), [
+    { engine: 'codex', engines: ['codex', 'antigravity'], dir: shared },
+    { engine: 'claude', engines: ['claude'], dir: claude },
+  ]);
+  assert.deepEqual(mergeSkillScopes([{ dir: shared, engines: ['copilot', 'codex', 'copilot'] }], host), [
+    { dir: shared, engine: 'codex', engines: ['codex', 'copilot'] },
+  ]);
+});
+
 test('resolveEngines deduplicates explicit --engine names, expands all, and refuses unknown engines', () => {
   // external-ref: synthetic Linux home path for cross-platform engine-resolution test
   const host = { platform: 'linux', env: {}, home: '/home/tester' };
@@ -133,13 +158,13 @@ test('resolveEngines deduplicates explicit --engine names, expands all, and refu
   );
   assert.deepEqual(
     deduped.skipped.map((e) => e.id),
-    ['codex'],
+    ['codex', 'copilot'],
   );
 
   const all = resolveEngines({ requested: ['all', 'codex'], host });
   assert.deepEqual(
     all.engines.map((e) => e.id),
-    ['codex', 'claude', 'antigravity'],
+    ['codex', 'claude', 'antigravity', 'copilot'],
   );
   assert.equal(all.skillScopes.length, 2, 'all deduplicates shared ~/.agents/skills');
 
@@ -159,7 +184,7 @@ test('built-in engine descriptors are deeply frozen while replacement descriptor
   const host = { platform: 'linux', env: {}, home: '/home/tester' };
   assert.deepEqual(
     supportHookScopes(host).map((scope) => scope.engine),
-    ['codex', 'claude', 'antigravity'],
+    ['codex', 'claude', 'antigravity', 'copilot'],
   );
 
   const customDescriptors = [
@@ -230,7 +255,7 @@ test('detectEngines requires directories for config paths and regular files for 
   assert.deepEqual(detected.engines, [{ id: 'codex', reasons: ['config directory'] }]);
   assert.deepEqual(
     detected.skipped.map((entry) => entry.id),
-    ['claude', 'antigravity'],
+    ['claude', 'antigravity', 'copilot'],
   );
 
   // Real filesystem symlink-to-valid-target semantics stay preserved via statSync.
@@ -1011,4 +1036,1471 @@ test('CLI rejects unknown --engine values and unknown flags with exit 2', () => 
 
   const badFlag = runCli(home, ['link', '--unknown']);
   assert.equal(badFlag.status, 2);
+});
+
+test('copilot links the shared ~/.agents/skills by default, $COPILOT_HOME/skills for an absolute home, and manages its dedicated successor hook file', () => {
+  // external-ref: synthetic macOS home and Copilot home paths for descriptor resolution
+  const home = '/Users/tester';
+  const unset = { platform: 'darwin', env: {}, home };
+  const copilot = resolveEngines({ requested: ['copilot'], host: unset });
+  assert.deepEqual(copilot.engines, [{ id: 'copilot', reasons: ['explicit --engine'] }]);
+  assert.deepEqual(copilot.skillScopes, [
+    { engine: 'copilot', engines: ['copilot'], dir: path.posix.join(home, '.agents', 'skills') },
+  ]);
+  assert.deepEqual(copilot.hookEngines, ['copilot']);
+  assert.deepEqual(supportHookScopes(unset, ['copilot']), [
+    {
+      engine: 'copilot',
+      file: path.posix.join(home, '.copilot', 'hooks', 'peer-successor.json'),
+      receiptFile: path.posix.join(home, '.copilot', HOOK_RECEIPT_NAME),
+    },
+  ]);
+  assert.deepEqual(
+    supportHookScopes({ platform: 'win32', env: {}, home: simulatedWindowsHome }, ['copilot'])[0].file,
+    path.win32.join(simulatedWindowsHome, '.copilot', 'hooks', 'peer-successor.json'),
+  );
+
+  // One physical shared directory, counted once, whichever engines read it.
+  const shared = resolveEngines({ requested: ['copilot', 'codex', 'antigravity'], host: unset });
+  assert.deepEqual(
+    shared.skillScopes.map((scope) => [scope.dir, scope.engines]),
+    [[path.posix.join(home, '.agents', 'skills'), ['codex', 'antigravity', 'copilot']]],
+  );
+  assert.deepEqual(shared.hookEngines, ['codex', 'antigravity', 'copilot']);
+
+  const customHome = path.posix.join(home, 'dev-copilot');
+  const custom = { platform: 'darwin', env: { COPILOT_HOME: customHome }, home };
+  assert.deepEqual(
+    resolveEngines({ requested: ['copilot'], host: custom }).skillScopes.map((scope) => scope.dir),
+    [path.posix.join(customHome, 'skills')],
+  );
+
+  const all = resolveEngines({ requested: ['all'], host: unset });
+  assert.deepEqual(
+    all.engines.map((entry) => entry.id),
+    ['codex', 'claude', 'antigravity', 'copilot'],
+  );
+
+  assert.deepEqual(unsupportedHookNotes(['copilot']), []);
+});
+
+test('COPILOT_HOME rejects empty or relative overrides before mutation, keeps unrelated explicit engines independent, deduplicates aliases, and guards shared unlinks', () => {
+  // 1. Empty, whitespace, and relative COPILOT_HOME fail with exit 1 before any mutation when Copilot is resolved.
+  for (const [label, badHome] of [
+    ['empty', ''],
+    ['whitespace', '   '],
+    ['relative', 'relative/copilot'],
+  ]) {
+    const home = path.join(scratch, `bad-copilot-home-${label}`);
+    fs.mkdirSync(home, { recursive: true });
+    const explicit = runCli(home, ['link', '--engine', 'copilot'], { COPILOT_HOME: badHome });
+    assert.equal(explicit.status, 1, `${label}: expected exit 1, got ${explicit.status}\n${explicit.stderr}`);
+    assert.match(explicit.stderr, /COPILOT_HOME/);
+    assert.equal(fs.existsSync(path.join(home, '.agents')), false, `${label}: must not mutate ~/.agents`);
+    assert.equal(fs.existsSync(path.join(home, '.copilot')), false, `${label}: must not mutate ~/.copilot`);
+
+    // Auto-detection also refuses invalid COPILOT_HOME before mutation.
+    const auto = runCli(home, ['link'], { COPILOT_HOME: badHome });
+    assert.equal(auto.status, 1, `${label} auto: expected exit 1, got ${auto.status}\n${auto.stderr}`);
+    assert.match(auto.stderr, /COPILOT_HOME/);
+  }
+
+  // 2. Unrelated explicit operation (link --engine claude) stays independent of an invalid COPILOT_HOME.
+  const unrelatedHome = path.join(scratch, 'copilot-unrelated-claude');
+  fs.mkdirSync(unrelatedHome, { recursive: true });
+  const claudeOnly = runCli(unrelatedHome, ['link', 'writing', '--engine', 'claude'], {
+    COPILOT_HOME: 'relative/ignored-for-claude',
+  });
+  assert.equal(claudeOnly.status, 0, claudeOnly.stderr);
+  assert.equal(fs.existsSync(path.join(unrelatedHome, '.claude', 'skills', 'write-for-humans')), true);
+  assert.equal(fs.existsSync(path.join(unrelatedHome, '.agents')), false);
+
+  // 3. Symlink alias between COPILOT_HOME and ~/.agents deduplicates to one physical skill scope.
+  const aliasHome = path.join(scratch, 'copilot-alias-home');
+  const agentsDir = path.join(aliasHome, '.agents');
+  const copilotAlias = path.join(aliasHome, 'copilot-alias');
+  fs.mkdirSync(path.join(agentsDir, 'skills'), { recursive: true });
+  fs.symlinkSync(agentsDir, copilotAlias, process.platform === 'win32' ? 'junction' : 'dir');
+  const aliasHost = { platform: process.platform, env: { COPILOT_HOME: copilotAlias }, home: aliasHome };
+  const aliasResolved = resolveEngines({ requested: ['codex', 'copilot'], host: aliasHost });
+  assert.equal(aliasResolved.skillScopes.length, 1, 'physical symlink alias must be counted once');
+  assert.deepEqual(aliasResolved.skillScopes[0].engines, ['codex', 'copilot']);
+
+  // 4. Shared-directory unlink guard: Codex-only unlink refuses when Copilot is detected,
+  // and refuses fail-closed when COPILOT_HOME is invalid and owned shared links exist.
+  const guardHome = path.join(scratch, 'copilot-unlink-guard');
+  fs.mkdirSync(path.join(guardHome, '.codex'), { recursive: true });
+  fs.mkdirSync(path.join(guardHome, '.copilot'), { recursive: true });
+  assert.equal(runCli(guardHome, ['link']).status, 0);
+
+  const codexOnlyUnlink = runCli(guardHome, ['unlink', '--engine', 'codex']);
+  assert.equal(codexOnlyUnlink.status, 1, 'Codex-only unlink must refuse when Copilot is detected');
+  assert.match(codexOnlyUnlink.stderr, /copilot/);
+  assert.equal(fs.existsSync(path.join(guardHome, '.agents', 'skills', 'peer-review')), true);
+  assert.equal(fs.existsSync(path.join(guardHome, '.codex', HOOK_RECEIPT_NAME)), true);
+
+  const invalidHomeUnlink = runCli(guardHome, ['unlink', '--engine', 'codex'], {
+    COPILOT_HOME: 'relative/bad',
+  });
+  assert.equal(invalidHomeUnlink.status, 1, 'Codex-only unlink must refuse fail-closed on invalid COPILOT_HOME');
+  assert.match(invalidHomeUnlink.stderr, /COPILOT_HOME/);
+  assert.equal(fs.existsSync(path.join(guardHome, '.agents', 'skills', 'peer-review')), true);
+  assert.equal(fs.existsSync(path.join(guardHome, '.codex', HOOK_RECEIPT_NAME)), true);
+});
+
+test('COPILOT_HOME padded with leading or trailing whitespace is refused before mutation with an explanation', () => {
+  for (const [label, pad] of [
+    ['leading', (value) => ` ${value}`],
+    ['trailing', (value) => `${value} `],
+  ]) {
+    const home = path.join(scratch, `padded-copilot-home-${label}`);
+    const cwd = path.join(scratch, `padded-copilot-cwd-${label}`);
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(cwd, { recursive: true });
+    const target = path.join(home, 'dev-copilot');
+    const padded = pad(target);
+    for (const args of [['link', '--engine', 'copilot'], ['link']]) {
+      const result = runCli(home, args, { COPILOT_HOME: padded }, { cwd });
+      const context = `${label} ${args.join(' ')}`;
+      assert.equal(result.status, 1, `${context}: expected exit 1, got ${result.status}\n${result.stderr}`);
+      assert.match(result.stderr, /COPILOT_HOME/);
+      assert.ok(
+        result.stderr.includes('COPILOT_HOME must be an absolute path without leading or trailing whitespace'),
+        `${context}: refusal must state the whitespace rule\n${result.stderr}`,
+      );
+      assert.ok(result.stderr.includes(JSON.stringify(padded)), `${context}: refusal must quote the value`);
+      assert.match(result.stderr, /unset it to use ~\/\.copilot with the shared ~\/\.agents\/skills/);
+      assert.equal(fs.existsSync(path.join(home, '.agents')), false, `${context}: must not create ~/.agents`);
+      assert.equal(fs.existsSync(path.join(home, '.copilot')), false, `${context}: must not create ~/.copilot`);
+      assert.equal(fs.existsSync(target), false, `${context}: must not create the unpadded home`);
+      assert.equal(fs.existsSync(path.resolve(cwd, padded)), false, `${context}: must not create the padded home`);
+      assert.deepEqual(fs.readdirSync(cwd), [], `${context}: must not write in the working directory`);
+    }
+  }
+});
+
+test('copilot check warns about other possible skill providers without failing or changing them', () => {
+  const home = path.join(scratch, 'copilot-overlap');
+  const copilotDir = path.join(home, '.copilot');
+  fs.mkdirSync(copilotDir, { recursive: true });
+  assert.equal(runCli(home, ['link', '--engine', 'copilot']).status, 0);
+  const shared = path.join(home, '.agents', 'skills');
+  assert.equal(fs.lstatSync(path.join(shared, 'peer-review')).isSymbolicLink(), true);
+
+  const clean = runCli(home, ['check', '--engine', 'copilot']);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.doesNotMatch(clean.stdout + clean.stderr, /^warning/m, 'no other provider, no warning');
+
+  // A same-named personal skill in the default Copilot home and an installed Peer plugin.
+  const personal = path.join(copilotDir, 'skills', 'peer-review');
+  fs.mkdirSync(personal, { recursive: true });
+  fs.writeFileSync(path.join(personal, 'SKILL.md'), '---\nname: peer-review\n---\n');
+  const plugin = path.join(copilotDir, 'installed-plugins', 'peer', 'peer');
+  fs.mkdirSync(path.join(plugin, 'skills'), { recursive: true });
+  const before = fs.readdirSync(copilotDir, { recursive: true }).sort();
+
+  const overlap = runCli(home, ['check', '--engine', 'copilot']);
+  const output = overlap.stdout + overlap.stderr;
+  assert.equal(overlap.status, 0, `another possible provider is a warning, not a failed check\n${output}`);
+  assert.match(output, new RegExp(`^warning .*${personal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm'));
+  assert.match(output, new RegExp(`^warning .*${plugin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm'));
+  assert.match(output, /copilot skill list/);
+  assert.match(output, /copilot plugin list/);
+  assert.deepEqual(fs.readdirSync(copilotDir, { recursive: true }).sort(), before, 'diagnostics change nothing');
+
+  // Copilot CLI 1.0.117 did not read ~/.agents/skills with a separate absolute home; setting
+  // COPILOT_HOME to ~/.copilot itself was not tested. The installer applies that to every absolute
+  // home: shared links do not trigger an inactive provider warning, while a local Peer plugin in
+  // $COPILOT_HOME still warns.
+  const custom = path.join(home, 'dev-copilot');
+  fs.mkdirSync(custom);
+  assert.equal(runCli(home, ['link', '--engine', 'copilot'], { COPILOT_HOME: custom }).status, 0);
+  const dedicated = runCli(home, ['check', '--engine', 'copilot'], { COPILOT_HOME: custom });
+  assert.equal(dedicated.status, 0, dedicated.stderr);
+  assert.doesNotMatch(
+    dedicated.stdout + dedicated.stderr,
+    /^warning /m,
+    `explicit COPILOT_HOME must not warn about inactive ~/.agents/skills:\n${dedicated.stdout}${dedicated.stderr}`,
+  );
+  const customPlugin = path.join(custom, 'installed-plugins', 'peer', 'peer');
+  fs.mkdirSync(path.join(customPlugin, 'skills'), { recursive: true });
+  const dedicatedPlugin = runCli(home, ['check', '--engine', 'copilot'], { COPILOT_HOME: custom });
+  assert.equal(dedicatedPlugin.status, 0, dedicatedPlugin.stderr);
+  assert.match(
+    dedicatedPlugin.stdout + dedicatedPlugin.stderr,
+    new RegExp(`^warning .*${customPlugin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm'),
+  );
+});
+
+test('copilot reports effective destinations, enforces shared-link detection/ownership/unlink lifecycle, and stays isolated from other engines', () => {
+  // 1. Explicit default home ($HOME/.copilot) links into $HOME/.copilot/skills, prints effective destination,
+  // installs the dedicated successor hook file for workflow (not writing), and prints no Codex instructions.
+  const home = path.join(scratch, 'copilot-lifecycle');
+  fs.mkdirSync(home, { recursive: true });
+  const explicitDefault = path.join(home, '.copilot');
+  const writeLink = runCli(home, ['link', 'writing', '--engine', 'copilot'], { COPILOT_HOME: explicitDefault });
+  assert.equal(writeLink.status, 0, writeLink.stderr);
+  assert.match(
+    writeLink.stdout,
+    new RegExp(`^scopes\\s+.*${path.join(explicitDefault, 'skills').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm'),
+  );
+  assert.doesNotMatch(writeLink.stdout, /hooks note copilot/);
+  assert.doesNotMatch(writeLink.stdout, /developer_instructions/);
+
+  const wfLink = runCli(home, ['link', 'workflow', '--engine', 'copilot'], { COPILOT_HOME: explicitDefault });
+  assert.equal(wfLink.status, 0, wfLink.stderr);
+  assert.match(wfLink.stdout, /^hooks installed .*peer-successor\.json/m);
+  assert.doesNotMatch(wfLink.stdout, /developer_instructions/);
+  assert.deepEqual(fs.readdirSync(path.join(explicitDefault, 'hooks')), ['peer-successor.json']);
+  assert.equal(fs.existsSync(path.join(explicitDefault, HOOK_RECEIPT_NAME)), true);
+
+  // Unlink workflow leaves writing skills intact.
+  const wfUnlink = runCli(home, ['unlink', 'workflow', '--engine', 'copilot'], { COPILOT_HOME: explicitDefault });
+  assert.equal(wfUnlink.status, 0, wfUnlink.stderr);
+  assert.equal(fs.existsSync(path.join(explicitDefault, 'skills', 'peer-review')), false);
+  assert.equal(fs.existsSync(path.join(explicitDefault, 'skills', 'write-for-humans')), true);
+
+  // Unlink remaining writing skills, then repeat as a no-op that still reports effective destination.
+  assert.equal(runCli(home, ['unlink', '--engine', 'copilot'], { COPILOT_HOME: explicitDefault }).status, 0);
+  const noopUnlink = runCli(home, ['unlink', '--engine', 'copilot'], { COPILOT_HOME: explicitDefault });
+  assert.equal(noopUnlink.status, 0, noopUnlink.stderr);
+  assert.match(
+    noopUnlink.stdout,
+    new RegExp(`^scopes\\s+.*${path.join(explicitDefault, 'skills').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm'),
+  );
+
+  // 2. Shared links alone never detect Copilot for link, while check/unlink preserve orphaned shared links.
+  const orphanHome = path.join(scratch, 'copilot-orphan-shared');
+  fs.mkdirSync(orphanHome, { recursive: true });
+  assert.equal(runCli(orphanHome, ['link', 'writing', '--engine', 'copilot']).status, 0);
+  const autoLink = runCli(orphanHome, ['link', 'writing']);
+  assert.equal(autoLink.status, 1, 'shared links alone must not auto-select any engine for link');
+  const autoCheck = runCli(orphanHome, ['check', 'writing']);
+  assert.equal(autoCheck.status, 0, `orphaned shared links remain checkable\n${autoCheck.stderr}`);
+  const autoUnlink = runCli(orphanHome, ['unlink', 'writing']);
+  assert.equal(autoUnlink.status, 0, `orphaned shared links remain unlinkable\n${autoUnlink.stderr}`);
+  assert.equal(fs.existsSync(path.join(orphanHome, '.agents', 'skills', 'write-for-humans')), false);
+
+  // 3. Copilot-only unlink refuses when Codex is detected, and succeeds when both are selected.
+  const sharedGuardHome = path.join(scratch, 'copilot-only-unlink-guard');
+  fs.mkdirSync(path.join(sharedGuardHome, '.codex'), { recursive: true });
+  fs.mkdirSync(path.join(sharedGuardHome, '.copilot'), { recursive: true });
+  assert.equal(runCli(sharedGuardHome, ['link', 'writing']).status, 0);
+  const copilotOnlyUnlink = runCli(sharedGuardHome, ['unlink', 'writing', '--engine', 'copilot']);
+  assert.equal(copilotOnlyUnlink.status, 1, 'Copilot-only unlink must refuse when Codex is detected');
+  assert.match(copilotOnlyUnlink.stderr, /codex/);
+  const bothUnlink = runCli(sharedGuardHome, ['unlink', 'writing', '--engine', 'codex', '--engine', 'copilot']);
+  assert.equal(bothUnlink.status, 0, bothUnlink.stderr);
+  assert.equal(fs.existsSync(path.join(sharedGuardHome, '.agents', 'skills', 'write-for-humans')), false);
+
+  // 4. Broken/foreign required link still fails check (exit 1) even alongside overlap warnings.
+  const brokenHome = path.join(scratch, 'copilot-broken-with-warning');
+  fs.mkdirSync(path.join(brokenHome, '.copilot', 'skills', 'write-for-humans'), { recursive: true });
+  fs.mkdirSync(path.join(brokenHome, '.agents', 'skills', 'write-for-humans'), { recursive: true });
+  const brokenCheck = runCli(brokenHome, ['check', 'writing', '--engine', 'copilot']);
+  assert.equal(brokenCheck.status, 1, 'foreign occupant at required link must fail check');
+  assert.match(brokenCheck.stdout + brokenCheck.stderr, /^warning /m);
+});
+
+test('copilot-only operations preserve other engines settings, receipts and skill links across separate and default homes', () => {
+  // Every entry under home except the excluded top-level names: file byte digests, link targets and directories.
+  const snapshot = (home, excluded = []) => {
+    const entries = {};
+    const walk = (dir) => {
+      for (const name of fs.readdirSync(dir).sort()) {
+        const full = path.join(dir, name);
+        const rel = path.relative(home, full);
+        if (excluded.includes(rel)) continue;
+        const stat = fs.lstatSync(full);
+        if (stat.isSymbolicLink()) entries[rel] = `link ${fs.readlinkSync(full)}`;
+        else if (stat.isDirectory()) {
+          entries[rel] = 'dir';
+          walk(full);
+        } else entries[rel] = `file sha256:${createHash('sha256').update(fs.readFileSync(full)).digest('hex')}`;
+      }
+    };
+    walk(home);
+    return entries;
+  };
+  const linkNames = (dir) => {
+    if (!fs.existsSync(dir)) return [];
+    const names = fs.readdirSync(dir).sort();
+    for (const name of names) assert.ok(fs.lstatSync(path.join(dir, name)).isSymbolicLink(), `${name} is a link`);
+    return names;
+  };
+  const assertSeeded = (entries, files, linkDirs) => {
+    for (const file of files) assert.match(entries[file] ?? '', /^file /, `${file} is seeded`);
+    for (const dir of linkDirs) {
+      const links = Object.keys(entries).filter((rel) => path.dirname(rel) === dir);
+      assert.equal(links.length, WORKFLOW_INSTALL_SIZE, `${dir} holds the seeded links`);
+      for (const rel of links) assert.match(entries[rel], /^link /, `${rel} is a link`);
+    }
+  };
+  // Runs Copilot-only commands, checking exit status, Copilot's own links, that Copilot hooks are only
+  // Peer's dedicated file with its receipt, and the unchanged snapshot of everything else after each command.
+  const runCopilotOnly = ({ scenario, home, env, copilotHome, destination, excluded, steps }) => {
+    const before = snapshot(home, excluded);
+    for (const { args, status, links } of steps) {
+      const label = `${scenario}: copilot ${args.join(' ')}`;
+      const result = runCli(home, [...args, '--engine', 'copilot'], env);
+      assert.equal(result.status, status, `${label}\n${result.stdout}\n${result.stderr}`);
+      if (status === 1) assert.match(result.stderr, /refusing unlink/, label);
+      if (links) assert.deepEqual(linkNames(destination), [...links].sort(), `${label}: Copilot links`);
+      const hookDir = path.join(copilotHome, 'hooks');
+      const hookFiles = fs.existsSync(hookDir) ? fs.readdirSync(hookDir) : [];
+      assert.ok(
+        hookFiles.every((name) => name === 'peer-successor.json'),
+        `${label}: only Peer's Copilot hook file: ${hookFiles}`,
+      );
+      assert.equal(
+        fs.existsSync(path.join(copilotHome, HOOK_RECEIPT_NAME)),
+        hookFiles.length > 0,
+        `${label}: Copilot receipt accompanies the owned hook file`,
+      );
+      assert.deepEqual(snapshot(home, excluded), before, `${label}: other engines unchanged`);
+    }
+  };
+  const successSteps = [
+    { args: ['link', 'workflow'], status: 0, links: [...WORKFLOW_SKILLS, ...WRITING_SKILLS] },
+    { args: ['check', 'workflow'], status: 0, links: [...WORKFLOW_SKILLS, ...WRITING_SKILLS] },
+    { args: ['unlink', 'workflow'], status: 0, links: WRITING_SKILLS },
+    { args: ['unlink'], status: 0, links: [] },
+  ];
+
+  // Codex, Claude and Antigravity linked, with an existing Codex config.
+  const home = path.join(scratch, 'copilot-only-preserves-peers');
+  for (const dir of ['.codex', '.claude', path.join('.gemini', 'config')]) {
+    fs.mkdirSync(path.join(home, dir), { recursive: true });
+  }
+  fs.writeFileSync(path.join(home, '.codex', 'config.toml'), 'model = "fixture"\n');
+  const seed = runCli(home, ['link', 'workflow', '--engine', 'codex', '--engine', 'claude', '--engine', 'antigravity']);
+  assert.equal(seed.status, 0, seed.stderr);
+  const peerFiles = [
+    path.join('.codex', 'hooks.json'),
+    path.join('.codex', HOOK_RECEIPT_NAME),
+    path.join('.codex', 'config.toml'),
+    path.join('.claude', 'settings.json'),
+    path.join('.claude', HOOK_RECEIPT_NAME),
+    path.join('.gemini', 'config', 'hooks.json'),
+    path.join('.gemini', 'config', HOOK_RECEIPT_NAME),
+  ];
+  const peerLinkDirs = [path.join('.claude', 'skills'), path.join('.agents', 'skills')];
+  assertSeeded(snapshot(home), peerFiles, peerLinkDirs);
+
+  // 1. A separate absolute COPILOT_HOME succeeds and leaves everything under home unchanged.
+  const separateHome = path.join(scratch, 'copilot-only-preserves-peers-copilot-home');
+  runCopilotOnly({
+    scenario: 'separate COPILOT_HOME',
+    home,
+    env: { COPILOT_HOME: separateHome },
+    copilotHome: separateHome,
+    destination: path.join(separateHome, 'skills'),
+    excluded: [],
+    steps: successSteps,
+  });
+
+  // 2. With COPILOT_HOME unset, Copilot shares ~/.agents/skills: link and check change nothing, and
+  // unlink refuses because the sharing peers are detected.
+  runCopilotOnly({
+    scenario: 'default home with sharing peers',
+    home,
+    env: {},
+    copilotHome: path.join(home, '.copilot'),
+    destination: path.join(home, '.agents', 'skills'),
+    excluded: ['.copilot'],
+    steps: [
+      { args: ['link', 'workflow'], status: 0, links: [...WORKFLOW_SKILLS, ...WRITING_SKILLS] },
+      { args: ['check', 'workflow'], status: 0, links: [...WORKFLOW_SKILLS, ...WRITING_SKILLS] },
+      { args: ['unlink', 'workflow'], status: 1, links: [...WORKFLOW_SKILLS, ...WRITING_SKILLS] },
+    ],
+  });
+
+  // 3. With COPILOT_HOME unset and only Claude linked, nothing else shares ~/.agents/skills, so unlink succeeds
+  // past the shared-unlink guard while Claude's settings, receipt and links stay unchanged.
+  const claudeHome = path.join(scratch, 'copilot-only-preserves-claude');
+  fs.mkdirSync(path.join(claudeHome, '.claude'), { recursive: true });
+  const claudeSeed = runCli(claudeHome, ['link', 'workflow', '--engine', 'claude']);
+  assert.equal(claudeSeed.status, 0, claudeSeed.stderr);
+  assertSeeded(
+    snapshot(claudeHome),
+    [path.join('.claude', 'settings.json'), path.join('.claude', HOOK_RECEIPT_NAME)],
+    [path.join('.claude', 'skills')],
+  );
+  assert.equal(fs.existsSync(path.join(claudeHome, '.codex')), false);
+  assert.equal(fs.existsSync(path.join(claudeHome, '.gemini')), false);
+  runCopilotOnly({
+    scenario: 'default home with Claude only',
+    home: claudeHome,
+    env: {},
+    copilotHome: path.join(claudeHome, '.copilot'),
+    destination: path.join(claudeHome, '.agents', 'skills'),
+    excluded: ['.agents', '.copilot'],
+    steps: successSteps,
+  });
+});
+
+test('automatic check and unlink deduplicate an aliased Copilot home against ~/.agents/skills while preserving genuine orphans', () => {
+  // 1. Direct match: COPILOT_HOME=$HOME/.agents with no other sharing engine detected.
+  const directHome = path.join(scratch, 'copilot-orphan-direct');
+  const directAgents = path.join(directHome, '.agents');
+  fs.mkdirSync(directAgents, { recursive: true });
+  const directEnv = { COPILOT_HOME: directAgents };
+  assert.equal(runCli(directHome, ['link', 'writing', '--engine', 'copilot'], directEnv).status, 0);
+
+  const directCheck = runCli(directHome, ['check', 'writing'], directEnv);
+  assert.equal(directCheck.status, 0, directCheck.stderr);
+  const directCheckScopes = directCheck.stdout.split(/\r?\n/).filter((line) => line.startsWith('scopes '));
+  assert.equal(directCheckScopes.length, 1, `direct match must list one scope:\n${directCheck.stdout}`);
+  assert.doesNotMatch(directCheck.stdout, /^scopes\s+shared:/m);
+  const directCheckOk = directCheck.stdout.split(/\r?\n/).filter((line) => line.startsWith('ok      '));
+  assert.equal(directCheckOk.length, 8, `expected 7 skill ok lines + 1 reference ok line:\n${directCheck.stdout}`);
+
+  const directUnlink = runCli(directHome, ['unlink', 'writing'], directEnv);
+  assert.equal(directUnlink.status, 0, directUnlink.stderr);
+  const directUnlinkScopes = directUnlink.stdout.split(/\r?\n/).filter((line) => line.startsWith('scopes '));
+  assert.equal(directUnlinkScopes.length, 1, `direct match unlink must list one scope:\n${directUnlink.stdout}`);
+  assert.doesNotMatch(directUnlink.stdout, /^scopes\s+shared:/m);
+  assert.deepEqual(fs.readdirSync(path.join(directAgents, 'skills')), []);
+
+  // 2. Symlink alias: COPILOT_HOME -> symlink pointing at ~/.agents.
+  const symHome = path.join(scratch, 'copilot-orphan-symlink');
+  const symAgents = path.join(symHome, '.agents');
+  const symAlias = path.join(symHome, 'copilot-alias');
+  fs.mkdirSync(symAgents, { recursive: true });
+  fs.symlinkSync(symAgents, symAlias, process.platform === 'win32' ? 'junction' : 'dir');
+  const symEnv = { COPILOT_HOME: symAlias };
+  assert.equal(runCli(symHome, ['link', 'writing', '--engine', 'copilot'], symEnv).status, 0);
+
+  const symCheck = runCli(symHome, ['check', 'writing'], symEnv);
+  assert.equal(symCheck.status, 0, symCheck.stderr);
+  const symCheckScopes = symCheck.stdout.split(/\r?\n/).filter((line) => line.startsWith('scopes '));
+  assert.equal(symCheckScopes.length, 1, `symlink alias must list one scope:\n${symCheck.stdout}`);
+  assert.doesNotMatch(symCheck.stdout, /^scopes\s+shared:/m);
+  const symCheckOk = symCheck.stdout.split(/\r?\n/).filter((line) => line.startsWith('ok      '));
+  assert.equal(symCheckOk.length, 8, `expected 7 skill ok lines + 1 reference ok line:\n${symCheck.stdout}`);
+
+  const symUnlink = runCli(symHome, ['unlink', 'writing'], symEnv);
+  assert.equal(symUnlink.status, 0, symUnlink.stderr);
+  const symUnlinkScopes = symUnlink.stdout.split(/\r?\n/).filter((line) => line.startsWith('scopes '));
+  assert.equal(symUnlinkScopes.length, 1, `symlink alias unlink must list one scope:\n${symUnlink.stdout}`);
+  assert.doesNotMatch(symUnlink.stdout, /^scopes\s+shared:/m);
+  assert.deepEqual(fs.readdirSync(path.join(symAgents, 'skills')), []);
+
+  // 3. Genuine orphan: separate dedicated COPILOT_HOME alongside orphaned owned links in ~/.agents/skills.
+  const genuineHome = path.join(scratch, 'copilot-orphan-genuine');
+  const dedicated = path.join(genuineHome, 'dedicated-copilot');
+  fs.mkdirSync(dedicated, { recursive: true });
+  assert.equal(runCli(genuineHome, ['link', 'writing', '--engine', 'copilot']).status, 0);
+  assert.equal(runCli(genuineHome, ['link', 'writing', '--engine', 'copilot'], { COPILOT_HOME: dedicated }).status, 0);
+
+  const genuineCheck = runCli(genuineHome, ['check', 'writing'], { COPILOT_HOME: dedicated });
+  assert.equal(genuineCheck.status, 0, genuineCheck.stderr);
+  const genuineCheckScopes = genuineCheck.stdout.split(/\r?\n/).filter((line) => line.startsWith('scopes '));
+  assert.equal(genuineCheckScopes.length, 2, `genuine orphan must keep both scopes:\n${genuineCheck.stdout}`);
+  assert.match(genuineCheck.stdout, /^scopes\s+shared:/m);
+  assert.match(genuineCheck.stdout, /^scopes\s+copilot:/m);
+
+  const genuineUnlink = runCli(genuineHome, ['unlink', 'writing'], { COPILOT_HOME: dedicated });
+  assert.equal(genuineUnlink.status, 0, genuineUnlink.stderr);
+  assert.deepEqual(fs.readdirSync(path.join(genuineHome, '.agents', 'skills')), []);
+  assert.deepEqual(fs.readdirSync(path.join(dedicated, 'skills')), []);
+});
+
+test('the installer exports one skill selection with dependency expansion and unknown-set refusal', () => {
+  const { selectedSkills } = installLib;
+  assert.equal(typeof selectedSkills, 'function', 'tools/lib/install.mjs must export selectedSkills');
+  assert.deepEqual(selectedSkills(['writing']), WRITING_SKILLS);
+  assert.deepEqual(selectedSkills(['workflow']), [...WORKFLOW_SKILLS, ...WRITING_SKILLS]);
+  assert.deepEqual(selectedSkills(['workflow'], false), WORKFLOW_SKILLS);
+  assert.deepEqual(selectedSkills(['writing', 'workflow', 'writing']), [...WRITING_SKILLS, ...WORKFLOW_SKILLS]);
+  assert.deepEqual(selectedSkills(), PACKAGE_SKILLS);
+  assert.throws(() => selectedSkills(['nope']), /unknown skill set 'nope'/);
+});
+
+test('provider warnings use the installer skill selection, expanding dependencies and refusing unknown sets', () => {
+  const home = path.join(scratch, 'provider-warnings-selection');
+  const competing = path.join(home, '.copilot', 'skills', 'write-for-humans');
+  fs.mkdirSync(competing, { recursive: true });
+  const host = { platform: process.platform, env: {}, home };
+
+  const workflowWarnings = providerWarnings({ engines: ['copilot'], host, sets: ['workflow'] });
+  assert.equal(workflowWarnings.length, 1, workflowWarnings.join('\n'));
+  assert.match(workflowWarnings[0], /another possible skill provider exists at .*write-for-humans/);
+
+  assert.throws(
+    () => providerWarnings({ engines: ['copilot'], host, sets: ['nope'] }),
+    /unknown skill set 'nope'/,
+    'an unknown set must be refused as the installer refuses it, not silently ignored',
+  );
+});
+
+test('a Copilot workflow link installs the successor hook file only after an owned successor link', () => {
+  // 1. A successful link installs the owned file and receipt, and check confirms them.
+  const home = path.join(scratch, 'copilot-hooks-linked');
+  const copilotHome = path.join(home, '.copilot');
+  fs.mkdirSync(copilotHome, { recursive: true });
+  const env = { COPILOT_HOME: copilotHome };
+  const linked = runCli(home, ['link', 'workflow', '--engine', 'copilot'], env);
+  assert.equal(linked.status, 0, linked.stdout + linked.stderr);
+  assert.doesNotMatch(linked.stdout, /hooks note copilot/);
+  assert.match(linked.stdout, /^hooks installed .*peer-successor\.json/m);
+  assert.equal(fs.existsSync(path.join(copilotHome, HOOK_RECEIPT_NAME)), true);
+  const checked = runCli(home, ['check', 'workflow', '--engine', 'copilot'], env);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.match(checked.stdout, /^hooks ok .*peer-successor\.json/m);
+
+  // 2. A foreign occupant at successor fails the link and leaves Copilot hooks and receipt absent.
+  const foreignHome = path.join(scratch, 'copilot-hooks-foreign');
+  const foreignCopilot = path.join(foreignHome, '.copilot');
+  const foreign = path.join(foreignCopilot, 'skills', 'successor');
+  fs.mkdirSync(foreign, { recursive: true });
+  const blocked = runCli(foreignHome, ['link', 'workflow', '--engine', 'copilot'], { COPILOT_HOME: foreignCopilot });
+  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+  assert.match(blocked.stderr, /skipped .*successor/);
+  assert.equal(fs.lstatSync(foreign).isDirectory(), true);
+  assert.equal(fs.existsSync(path.join(foreignCopilot, 'hooks')), false);
+  assert.equal(fs.existsSync(path.join(foreignCopilot, HOOK_RECEIPT_NAME)), false);
+});
+
+test('Claude-only unlink on an invalid COPILOT_HOME refuses owned link removal, is a no-op when unowned, and still removes owned hooks and receipts', () => {
+  const home = path.join(scratch, 'claude-invalid-copilot-home');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  assert.equal(runCli(home, ['link', 'workflow', '--engine', 'claude']).status, 0);
+  const skills = path.join(home, '.claude', 'skills');
+  const settingsPath = path.join(home, '.claude', 'settings.json');
+  const receiptPath = path.join(home, '.claude', HOOK_RECEIPT_NAME);
+  const settingsBefore = fs.readFileSync(settingsPath, 'utf8');
+  const receiptBefore = fs.readFileSync(receiptPath, 'utf8');
+  const invalid = { COPILOT_HOME: 'relative/copilot' };
+
+  // No Copilot CLI or configuration exists, yet sharing cannot be ruled out.
+  const refused = runCli(home, ['unlink', 'workflow', '--engine', 'claude'], invalid);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(refused.stderr, /refusing unlink: .*COPILOT_HOME/);
+  assert.match(refused.stderr, /no skill links or hook settings were changed/);
+  assert.equal(fs.readdirSync(skills).length, WORKFLOW_INSTALL_SIZE);
+  assert.equal(fs.readFileSync(settingsPath, 'utf8'), settingsBefore);
+  assert.equal(fs.readFileSync(receiptPath, 'utf8'), receiptBefore);
+  assert.equal(fs.existsSync(path.join(home, '.copilot')), false);
+
+  // With nothing owned to remove, the guard does not apply.
+  assert.equal(runCli(home, ['unlink', '--engine', 'claude']).status, 0);
+  assert.deepEqual(fs.readdirSync(skills), []);
+  const noop = runCli(home, ['unlink', '--engine', 'claude'], invalid);
+  assert.equal(noop.status, 0, noop.stdout + noop.stderr);
+  assert.deepEqual(fs.readdirSync(skills), []);
+
+  // Hooks only: the skill links are gone but the owned hooks and receipt remain.
+  // The guard is skipped, and the selected engine still removes its own hooks.
+  assert.equal(runCli(home, ['link', 'workflow', '--engine', 'claude']).status, 0);
+  assert.equal(fs.existsSync(receiptPath), true);
+  assert.match(fs.readFileSync(settingsPath, 'utf8'), /successor/);
+  for (const entry of fs.readdirSync(skills)) fs.rmSync(path.join(skills, entry), { force: true });
+  const hooksOnly = runCli(home, ['unlink', 'workflow', '--engine', 'claude'], invalid);
+  assert.equal(hooksOnly.status, 0, hooksOnly.stdout + hooksOnly.stderr);
+  assert.doesNotMatch(hooksOnly.stderr, /refusing unlink/);
+  assert.equal(fs.existsSync(receiptPath), false);
+  assert.doesNotMatch(fs.existsSync(settingsPath) ? fs.readFileSync(settingsPath, 'utf8') : '', /successor/);
+  assert.equal(fs.existsSync(path.join(home, '.copilot')), false);
+});
+
+test('the shared unlink guard detects a Copilot home that aliases ~/.agents by case or by canonical path', (t) => {
+  // 1. Case-insensitive volume: COPILOT_HOME=$HOME/.AGENTS names the shared ~/.agents.
+  const caseHome = path.join(scratch, 'copilot-case-alias');
+  const lowerAgents = path.join(caseHome, '.agents');
+  fs.mkdirSync(lowerAgents, { recursive: true });
+  fs.mkdirSync(path.join(caseHome, '.codex'), { recursive: true });
+  const upperAgents = path.join(caseHome, '.AGENTS');
+  if (fs.existsSync(upperAgents)) {
+    assert.equal(runCli(caseHome, ['link', 'writing', '--engine', 'codex']).status, 0);
+    const shared = path.join(lowerAgents, 'skills');
+    const refused = runCli(caseHome, ['unlink', 'writing', '--engine', 'codex'], { COPILOT_HOME: upperAgents });
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+    assert.match(refused.stderr, /refusing unlink: .* shared with detected engine\(s\) copilot/);
+    assert.equal(fs.readdirSync(shared).length, 7);
+  } else {
+    t.diagnostic('volume is case-sensitive; skipping live OS case-alias probe');
+  }
+
+  // 2. Injected canonical path: a distinct-looking Copilot home resolves to the shared directory.
+  const home = path.join(scratch, 'copilot-injected-alias');
+  const copilotDir = path.join(home, 'copilot-elsewhere');
+  fs.mkdirSync(copilotDir, { recursive: true });
+  fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+  const shared = path.join(home, '.agents', 'skills');
+  const host = { platform: process.platform, env: { COPILOT_HOME: copilotDir }, home };
+  const lines = [];
+  const out = { info: (line) => lines.push(line), error: (line) => lines.push(line) };
+  assert.equal(
+    runInstall(['link', 'writing', '--engine', 'codex'], { host, sourceRoot: root, out, hasCommand: () => false }),
+    0,
+    lines.join('\n'),
+  );
+  const aliasOf = (target) =>
+    target === path.join(copilotDir, 'skills') ? fs.realpathSync.native(shared) : fs.realpathSync.native(target);
+  lines.length = 0;
+  const refusedStatus = runInstall(['unlink', 'writing', '--engine', 'codex'], {
+    host,
+    sourceRoot: root,
+    out,
+    hasCommand: () => false,
+    canonicalPath: aliasOf,
+  });
+  assert.equal(refusedStatus, 1, lines.join('\n'));
+  assert.match(lines.join('\n'), /shared with detected engine\(s\) copilot/);
+  assert.equal(fs.readdirSync(shared).length, 7);
+
+  // Control: with the real canonical path the directories are distinct and Codex-only unlink proceeds.
+  lines.length = 0;
+  assert.equal(
+    runInstall(['unlink', 'writing', '--engine', 'codex'], { host, sourceRoot: root, out, hasCommand: () => false }),
+    0,
+    lines.join('\n'),
+  );
+  assert.deepEqual(fs.readdirSync(shared), []);
+});
+
+test('a fresh link counts a case-aliased Copilot home and ~/.agents as one scope only when they are one directory', (t) => {
+  const scopeLines = (lines) => lines.filter((line) => line.startsWith('scopes  '));
+  const count = (lines, prefix) => lines.filter((line) => line.startsWith(prefix)).length;
+  const linkFresh = (name, options = {}) => {
+    const home = path.join(scratch, name);
+    fs.mkdirSync(home, { recursive: true });
+    const upper = path.join(home, '.AGENTS');
+    const host = { platform: process.platform, env: { COPILOT_HOME: upper }, home };
+    const lines = [];
+    const out = { info: (line) => lines.push(line), error: (line) => lines.push(line) };
+    // Read-only commands create nothing on the fresh home.
+    runInstall(['check', 'writing', '--engine', 'codex', '--engine', 'copilot'], {
+      host,
+      sourceRoot: root,
+      out: { info() {}, error() {} },
+      hasCommand: () => false,
+      ...options,
+    });
+    assert.deepEqual(fs.readdirSync(home), []);
+    const status = runInstall(['link', 'writing', '--engine', 'codex', '--engine', 'copilot'], {
+      host,
+      sourceRoot: root,
+      out,
+      hasCommand: () => false,
+      ...options,
+    });
+    assert.equal(status, 0, lines.join('\n'));
+    return { home, upper, lines };
+  };
+
+  // 1. Live: on a case-folding volume, .AGENTS and .agents are one directory once created.
+  const probe = path.join(scratch, 'case-probe');
+  fs.mkdirSync(probe, { recursive: true });
+  const folds = fs.existsSync(path.join(scratch, 'CASE-PROBE'));
+  const live = linkFresh('copilot-fresh-case-alias');
+  if (folds) {
+    assert.deepEqual(scopeLines(live.lines), [`scopes  codex, copilot: ${path.join(live.home, '.agents', 'skills')}`]);
+    assert.equal(count(live.lines, 'linked '), WRITING_SKILLS.length, live.lines.join('\n'));
+    assert.equal(count(live.lines, 'ok      '), 0, live.lines.join('\n'));
+  } else {
+    t.diagnostic('volume is case-sensitive; the live case is the distinct-directory control');
+    assert.equal(scopeLines(live.lines).length, 2, live.lines.join('\n'));
+    assert.equal(count(live.lines, 'linked '), 2 * WRITING_SKILLS.length, live.lines.join('\n'));
+  }
+
+  // 2. Control: an identity that keeps each spelling distinct, as a case-sensitive volume does,
+  // keeps two scopes and links each spelling.
+  const control = linkFresh('copilot-fresh-case-control', { canonicalPath: (target) => path.resolve(target) });
+  assert.deepEqual(scopeLines(control.lines), [
+    `scopes  codex: ${path.join(control.home, '.agents', 'skills')}`,
+    `scopes  copilot: ${path.join(control.upper, 'skills')}`,
+  ]);
+
+  // 3. Precheck order: a missing or empty Codex instruction file refuses before creating any scope directory.
+  for (const [label, createEmpty] of [
+    ['missing', false],
+    ['empty', true],
+  ]) {
+    const precheckHome = path.join(scratch, `copilot-fresh-precheck-${label}`);
+    fs.mkdirSync(precheckHome, { recursive: true });
+    const fakeSource = path.join(scratch, `copilot-fresh-source-${label}`);
+    fs.mkdirSync(path.join(fakeSource, 'docs', 'guidance'), { recursive: true });
+    if (createEmpty) fs.writeFileSync(path.join(fakeSource, 'docs', 'guidance', 'codex-session-instructions.txt'), '');
+    const precheckHost = {
+      platform: process.platform,
+      env: { COPILOT_HOME: path.join(precheckHome, '.AGENTS') },
+      home: precheckHome,
+    };
+    assert.throws(() =>
+      runInstall(['link', 'writing', '--engine', 'codex', '--engine', 'copilot'], {
+        host: precheckHost,
+        sourceRoot: fakeSource,
+        out: { info() {}, error() {} },
+        hasCommand: () => false,
+      }),
+    );
+    assert.deepEqual(fs.readdirSync(precheckHome), [], `${label} Codex instruction must create no scope directory`);
+  }
+});
+
+test('a fresh link that merges case-aliased scopes keeps the canonical engine order', () => {
+  // Claude's skills under <home>/.AGENTS fold into the shared ~/.agents scope once
+  // created; an injected case-folding identity makes the case volume-independent.
+  const home = path.join(scratch, 'fresh-merge-order');
+  fs.mkdirSync(home, { recursive: true });
+  const host = { platform: process.platform, env: { CLAUDE_CONFIG_DIR: path.join(home, '.AGENTS') }, home };
+  const lines = [];
+  const out = { info: (line) => lines.push(line), error: (line) => lines.push(line) };
+  const status = runInstall(['link', 'writing', '--engine', 'antigravity', '--engine', 'claude', '--engine', 'codex'], {
+    host,
+    sourceRoot: root,
+    out,
+    hasCommand: () => false,
+    canonicalPath: (target) => path.resolve(target).toLowerCase(),
+  });
+  assert.equal(status, 0, lines.join('\n'));
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith('scopes  ')).map((line) => line.split(':')[0]),
+    ['scopes  codex, claude, antigravity'],
+    lines.join('\n'),
+  );
+});
+
+test('Copilot provider warnings report EACCES on each lookup with exit 0 and change nothing', () => {
+  const home = path.join(scratch, 'copilot-warning-eacces');
+  const copilotDir = path.join(home, '.copilot');
+  fs.mkdirSync(copilotDir, { recursive: true });
+  assert.equal(runCli(home, ['link', 'writing', '--engine', 'copilot']).status, 0);
+  const installed = path.join(copilotDir, 'installed-plugins');
+  fs.mkdirSync(path.join(installed, 'peer', 'peer'), { recursive: true });
+  const alternate = path.join(copilotDir, 'skills', 'write-for-humans');
+  const pluginPath = path.join(installed, 'peer', 'peer');
+  const host = { platform: process.platform, env: {}, home };
+  const denied = (target) => Object.assign(new Error(`permission denied ${target}`), { code: 'EACCES' });
+  const snapshot = () => fs.readdirSync(home, { recursive: true }).sort();
+
+  for (const [label, failing, overrides] of [
+    [
+      'alternate skill path',
+      alternate,
+      {
+        lstatSync: (target, ...rest) =>
+          target === alternate
+            ? (() => {
+                throw denied(target);
+              })()
+            : fs.lstatSync(target, ...rest),
+      },
+    ],
+    [
+      'installed Peer directory',
+      pluginPath,
+      {
+        lstatSync: (target, ...rest) =>
+          target === pluginPath
+            ? (() => {
+                throw denied(target);
+              })()
+            : fs.lstatSync(target, ...rest),
+      },
+    ],
+    [
+      'plugin directory enumeration',
+      installed,
+      {
+        readdirSync: (target, ...rest) =>
+          target === installed
+            ? (() => {
+                throw denied(target);
+              })()
+            : fs.readdirSync(target, ...rest),
+      },
+    ],
+  ]) {
+    const before = snapshot();
+    const lines = [];
+    const out = { info: (line) => lines.push(line), error: (line) => lines.push(line) };
+    const status = runInstall(['check', 'writing', '--engine', 'copilot'], {
+      host,
+      sourceRoot: root,
+      out,
+      hasCommand: () => false,
+      fsOps: { ...fs, ...overrides },
+    });
+    const text = lines.join('\n');
+    assert.equal(status, 0, `${label}: a lookup error is a warning, not a failed check\n${text}`);
+    const warning = lines.find((line) => line.startsWith('warning copilot: cannot inspect') && line.includes(failing));
+    assert.ok(warning, `${label}: expected an actionable warning naming ${failing}\n${text}`);
+    assert.match(warning, /EACCES/);
+    assert.match(warning, /copilot (skill|plugin) list --json/);
+    assert.deepEqual(snapshot(), before, `${label}: diagnostics change nothing`);
+  }
+});
+
+test('a linked installation survives a switch of dedicated Copilot homes and back (A -> B -> A)', () => {
+  const home = path.join(scratch, 'copilot-changed-home');
+  const homeA = path.join(home, 'copilot-a');
+  const homeB = path.join(home, 'copilot-b');
+  fs.mkdirSync(homeA, { recursive: true });
+  fs.mkdirSync(homeB, { recursive: true });
+  const skillsA = path.join(homeA, 'skills');
+  const skillsB = path.join(homeB, 'skills');
+  const count = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).length : 0);
+  const scopeLine = (stdout) => stdout.split(/\r?\n/).filter((line) => line.startsWith('scopes '));
+  const step = (args, env, expectedStatus, activeSkills, expectedA, expectedB) => {
+    const result = runCli(home, [...args, 'writing', '--engine', 'copilot'], env);
+    const text = result.stdout + result.stderr;
+    assert.equal(result.status, expectedStatus, `${args.join(' ')} in ${env.COPILOT_HOME}\n${text}`);
+    assert.deepEqual(scopeLine(result.stdout), [`scopes  copilot: ${activeSkills}`], text);
+    assert.equal(count(skillsA), expectedA, `home A link count after ${args.join(' ')}`);
+    assert.equal(count(skillsB), expectedB, `home B link count after ${args.join(' ')}`);
+  };
+
+  step(['link'], { COPILOT_HOME: homeA }, 0, skillsA, 7, 0);
+  step(['check'], { COPILOT_HOME: homeB }, 1, skillsB, 7, 0);
+  step(['unlink'], { COPILOT_HOME: homeB }, 0, skillsB, 7, 0);
+  step(['check'], { COPILOT_HOME: homeA }, 0, skillsA, 7, 0);
+  step(['unlink'], { COPILOT_HOME: homeA }, 0, skillsA, 0, 0);
+  assert.equal(fs.existsSync(path.join(home, '.agents')), false, 'the shared directory is never used');
+});
+
+test('runInstall link creates scope directories with real fs even when fsOps supplies only lookup methods', () => {
+  const home = path.join(scratch, 'lookup-only-fsops-link');
+  fs.mkdirSync(home, { recursive: true });
+  const host = { platform: process.platform, env: {}, home };
+  const lookupOnlyFs = {
+    statSync: (...args) => fs.statSync(...args),
+    lstatSync: (...args) => fs.lstatSync(...args),
+    readdirSync: (...args) => fs.readdirSync(...args),
+    accessSync: (...args) => fs.accessSync(...args),
+  };
+  const lines = [];
+  const out = { info: (line) => lines.push(line), error: (line) => lines.push(line) };
+  const status = runInstall(['link', 'writing', '--engine', 'copilot'], {
+    host,
+    sourceRoot: root,
+    out,
+    hasCommand: () => false,
+    fsOps: lookupOnlyFs,
+  });
+  assert.equal(status, 0, lines.join('\n'));
+  const skillsDir = path.join(home, '.agents', 'skills');
+  assert.equal(fs.readdirSync(skillsDir).length, 7);
+  assert.equal(fs.lstatSync(path.join(skillsDir, 'write-for-humans')).isSymbolicLink(), true);
+});
+
+test('providerWarnings honors canonicalPath for alias, distinct, nullish and throwing lookups', () => {
+  const home = path.join(scratch, 'provider-warnings-canonical-path');
+  const host = { platform: process.platform, env: {}, home };
+  const alternateSkill = path.join(home, '.copilot', 'skills', 'write-for-humans');
+  const enoent = (target) => Object.assign(new Error(`ENOENT ${target}`), { code: 'ENOENT' });
+  const lookupOnlyFs = {
+    lstatSync: (target) => {
+      if (target === alternateSkill) return {};
+      throw enoent(target);
+    },
+    readdirSync: (target) => {
+      throw enoent(target);
+    },
+  };
+
+  let aliasCalls = 0;
+  const aliasWarnings = providerWarnings({
+    engines: ['copilot'],
+    host,
+    sets: ['writing'],
+    fsOps: lookupOnlyFs,
+    canonicalPath: () => {
+      aliasCalls += 1;
+      return path.join(home, 'canonical-shared-skills');
+    },
+  });
+  assert.equal(aliasCalls, 2);
+  assert.deepEqual(aliasWarnings, []);
+
+  let distinctCalls = 0;
+  const distinctWarnings = providerWarnings({
+    engines: ['copilot'],
+    host,
+    sets: ['writing'],
+    fsOps: lookupOnlyFs,
+    canonicalPath: (target) => {
+      distinctCalls += 1;
+      return `distinct:${target}`;
+    },
+  });
+  assert.equal(distinctCalls, 2);
+  assert.equal(distinctWarnings.length, 1);
+  assert.ok(distinctWarnings[0].includes(alternateSkill), distinctWarnings.join('\n'));
+
+  for (const [label, result] of [
+    ['null', null],
+    ['undefined', undefined],
+  ]) {
+    let calls = 0;
+    const warnings = providerWarnings({
+      engines: ['copilot'],
+      host,
+      sets: ['writing'],
+      fsOps: lookupOnlyFs,
+      canonicalPath: () => {
+        calls += 1;
+        return result;
+      },
+    });
+    assert.equal(calls, 2, `${label} callback should be invoked for both directories`);
+    assert.equal(warnings.length, 1, `${label} fallback should keep distinct resolved directories separate`);
+    assert.ok(warnings[0].includes(alternateSkill), warnings.join('\n'));
+  }
+
+  let throwCalls = 0;
+  const throwWarnings = providerWarnings({
+    engines: ['copilot'],
+    host,
+    sets: ['writing'],
+    fsOps: lookupOnlyFs,
+    canonicalPath: () => {
+      throwCalls += 1;
+      throw new Error('canonical lookup failed');
+    },
+  });
+  assert.equal(throwCalls, 2);
+  assert.equal(throwWarnings.length, 1);
+  assert.ok(throwWarnings[0].includes(alternateSkill), throwWarnings.join('\n'));
+});
+
+test('runInstall check forwards canonicalPath to providerWarnings', () => {
+  const home = path.join(scratch, 'run-install-check-canonical-path');
+  fs.mkdirSync(home, { recursive: true });
+  const host = { platform: process.platform, env: {}, home };
+  assert.equal(
+    runInstall(['link', 'writing', '--engine', 'copilot'], {
+      host,
+      sourceRoot: root,
+      out: { info() {}, error() {} },
+      hasCommand: () => false,
+    }),
+    0,
+  );
+
+  const alternateSkill = path.join(home, '.copilot', 'skills', 'write-for-humans');
+  const lookupFs = {
+    statSync: (...args) => fs.statSync(...args),
+    lstatSync: (target, ...rest) => (target === alternateSkill ? {} : fs.lstatSync(target, ...rest)),
+    readdirSync: (...args) => fs.readdirSync(...args),
+    accessSync: (...args) => fs.accessSync(...args),
+  };
+
+  let calls = 0;
+  const lines = [];
+  const out = { info: (line) => lines.push(line), error: (line) => lines.push(line) };
+  const status = runInstall(['check', 'writing', '--engine', 'copilot'], {
+    host,
+    sourceRoot: root,
+    out,
+    hasCommand: () => false,
+    fsOps: lookupFs,
+    canonicalPath: () => {
+      calls += 1;
+      return path.join(home, 'canonical-shared-skills');
+    },
+  });
+  assert.equal(status, 0, lines.join('\n'));
+  assert.ok(calls >= 2, `expected canonicalPath to be invoked, got ${calls}`);
+  assert.equal(
+    lines.some((line) => line.startsWith('warning copilot: another possible skill provider exists')),
+    false,
+    lines.join('\n'),
+  );
+});
+
+test('mergeSkillScopes keeps distinct directories separate when canonicalPath returns null or throws', () => {
+  const home = path.join(scratch, 'merge-skill-scopes-fallback');
+  const host = { platform: process.platform, env: {}, home };
+  const dirA = path.join(home, 'scope-a');
+  const dirB = path.join(home, 'scope-b');
+  const input = [
+    { engine: 'codex', engines: ['codex'], dir: dirA },
+    { engine: 'copilot', engines: ['copilot'], dir: dirB },
+  ];
+
+  const fromNull = mergeSkillScopes(input, host, { canonicalPath: () => null });
+  assert.equal(fromNull.length, 2);
+  assert.deepEqual(
+    fromNull.map((scope) => ({ engine: scope.engine, engines: scope.engines, dir: scope.dir })),
+    [
+      { engine: 'codex', engines: ['codex'], dir: path.resolve(dirA) },
+      { engine: 'copilot', engines: ['copilot'], dir: path.resolve(dirB) },
+    ],
+  );
+
+  const fromThrow = mergeSkillScopes(input, host, {
+    canonicalPath: () => {
+      throw new Error('canonical lookup failed');
+    },
+  });
+  assert.equal(fromThrow.length, 2);
+  assert.deepEqual(
+    fromThrow.map((scope) => ({ engine: scope.engine, engines: scope.engines, dir: scope.dir })),
+    [
+      { engine: 'codex', engines: ['codex'], dir: path.resolve(dirA) },
+      { engine: 'copilot', engines: ['copilot'], dir: path.resolve(dirB) },
+    ],
+  );
+});
+
+// Asserts the single help line ends with the exact rerun command, so a retry
+// keeps the requested set and engine selection.
+function assertRerunHelp(stderr, rerun) {
+  const helpLines = stderr.split(/\r?\n/).filter((line) => line.startsWith('help    '));
+  assert.equal(helpLines.length, 1, `expected one help line:\n${stderr}`);
+  assert.ok(helpLines[0].endsWith(`then rerun ${rerun}`), `expected help to end with rerun ${rerun}:\n${helpLines[0]}`);
+}
+
+function assertScopePrecheckRefusal(
+  result,
+  {
+    home,
+    scopeDir,
+    conflictingPath,
+    errorCode,
+    expectedEntries,
+    filePath = conflictingPath,
+    fileContent,
+    linkPath,
+    linkTarget,
+    rerun,
+  },
+) {
+  const combined = `${result.stdout}\n${result.stderr}`;
+  assert.equal(result.status, 1, combined);
+  const errorLines = result.stderr.split(/\r?\n/).filter((line) => line.startsWith('error   '));
+  assert.ok(errorLines.length >= 1, `expected formatted error line:\n${combined}`);
+  const errorText = errorLines.join('\n');
+  assert.ok(errorText.includes(scopeDir), `expected scope dir ${scopeDir} in error:\n${errorText}`);
+  assert.ok(errorText.includes('copilot'), `expected engine name copilot in error:\n${errorText}`);
+  assert.ok(
+    errorText.includes(conflictingPath),
+    `expected conflicting path ${conflictingPath} in error:\n${errorText}`,
+  );
+  if (errorCode !== undefined) {
+    assert.ok(errorText.includes(errorCode), `expected error code ${errorCode} in error:\n${errorText}`);
+  }
+  assert.match(errorText, /no skill links or hook settings/i, `expected unchanged-state notice:\n${errorText}`);
+  assert.match(result.stderr, /^help {4}/m, `expected actionable help line:\n${result.stderr}`);
+  assertRerunHelp(result.stderr, rerun);
+  assert.doesNotMatch(result.stderr, /node:fs/, `expected no Node fs stack trace:\n${result.stderr}`);
+  assert.doesNotMatch(result.stderr, /^\s+at /m, `expected no Node stack frames:\n${result.stderr}`);
+  assert.doesNotMatch(combined, /^linked\s/m, `expected no linked output:\n${combined}`);
+  assert.deepEqual(fs.readdirSync(home).sort(), [...expectedEntries].sort(), 'no new entries under home');
+  assert.equal(fs.existsSync(path.join(home, '.agents')), false, 'no .agents directory created');
+  assert.equal(fs.existsSync(path.join(home, '.claude')), false, 'no .claude directory created');
+  assert.equal(fs.existsSync(path.join(home, '.codex')), false, 'no .codex directory created');
+  if (fileContent !== undefined) {
+    assert.equal(fs.readFileSync(filePath, 'utf8'), fileContent, 'conflicting file preserved');
+  }
+  if (linkPath !== undefined) {
+    assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true, 'broken symbolic link preserved');
+    assert.equal(
+      path.resolve(path.dirname(linkPath), fs.readlinkSync(linkPath)),
+      path.resolve(linkTarget),
+      'broken symbolic link target preserved',
+    );
+  }
+}
+
+test('link refuses non-directory destination paths before creating any engine directories', () => {
+  // 1. COPILOT_HOME names a regular file.
+  const fileHome = path.join(scratch, 'link-precheck-home-file');
+  fs.mkdirSync(fileHome, { recursive: true });
+  const homeBlocker = path.join(fileHome, 'copilot-file');
+  fs.writeFileSync(homeBlocker, 'keep-home-file\n');
+  assertScopePrecheckRefusal(runCli(fileHome, ['link', '--engine', 'copilot'], { COPILOT_HOME: homeBlocker }), {
+    home: fileHome,
+    scopeDir: path.join(homeBlocker, 'skills'),
+    conflictingPath: homeBlocker,
+    expectedEntries: ['copilot-file'],
+    fileContent: 'keep-home-file\n',
+    rerun: 'node tools/install.mjs link --engine copilot',
+  });
+
+  // 2. COPILOT_HOME names a directory whose skills child is a regular file.
+  const skillsFileHome = path.join(scratch, 'link-precheck-skills-file');
+  const copilotDir = path.join(skillsFileHome, 'copilot-dir');
+  fs.mkdirSync(copilotDir, { recursive: true });
+  const skillsBlocker = path.join(copilotDir, 'skills');
+  fs.writeFileSync(skillsBlocker, 'keep-skills-file\n');
+  assertScopePrecheckRefusal(runCli(skillsFileHome, ['link', '--engine', 'copilot'], { COPILOT_HOME: copilotDir }), {
+    home: skillsFileHome,
+    scopeDir: skillsBlocker,
+    conflictingPath: skillsBlocker,
+    expectedEntries: ['copilot-dir'],
+    fileContent: 'keep-skills-file\n',
+    rerun: 'node tools/install.mjs link --engine copilot',
+  });
+  assert.deepEqual(fs.readdirSync(copilotDir), ['skills']);
+
+  // 3. Mixed three-engine link in a fresh home with COPILOT_HOME naming a regular file.
+  const mixedHome = path.join(scratch, 'link-precheck-mixed-engines');
+  fs.mkdirSync(mixedHome, { recursive: true });
+  const mixedBlocker = path.join(mixedHome, 'copilot-file');
+  fs.writeFileSync(mixedBlocker, 'keep-mixed-file\n');
+  assertScopePrecheckRefusal(
+    runCli(mixedHome, ['link', '--engine', 'codex', '--engine', 'claude', '--engine', 'copilot'], {
+      COPILOT_HOME: mixedBlocker,
+    }),
+    {
+      home: mixedHome,
+      scopeDir: path.join(mixedBlocker, 'skills'),
+      conflictingPath: mixedBlocker,
+      expectedEntries: ['copilot-file'],
+      fileContent: 'keep-mixed-file\n',
+      rerun: 'node tools/install.mjs link --engine codex --engine claude --engine copilot',
+    },
+  );
+
+  // 4. Dangling symbolic link (or junction on Windows) at COPILOT_HOME.
+  const danglingHome = path.join(scratch, 'link-precheck-dangling-link');
+  const removedTarget = path.join(scratch, 'link-precheck-dangling-target');
+  fs.mkdirSync(danglingHome, { recursive: true });
+  fs.mkdirSync(removedTarget, { recursive: true });
+  const danglingLink = path.join(danglingHome, 'copilot-dangling');
+  fs.symlinkSync(removedTarget, danglingLink, process.platform === 'win32' ? 'junction' : 'dir');
+  fs.rmSync(removedTarget, { recursive: true, force: true });
+  assertScopePrecheckRefusal(
+    runCli(danglingHome, ['link', '--engine', 'claude', '--engine', 'copilot'], {
+      COPILOT_HOME: danglingLink,
+    }),
+    {
+      home: danglingHome,
+      scopeDir: path.join(danglingLink, 'skills'),
+      conflictingPath: danglingLink,
+      errorCode: 'ENOENT',
+      expectedEntries: ['copilot-dangling'],
+      linkPath: danglingLink,
+      linkTarget: removedTarget,
+      rerun: 'node tools/install.mjs link --engine claude --engine copilot',
+    },
+  );
+
+  // 5. An explicit set with reordered engines reruns the set with the selected engines in canonical order.
+  const setHome = path.join(scratch, 'link-precheck-set-reordered');
+  fs.mkdirSync(setHome, { recursive: true });
+  const setBlocker = path.join(setHome, 'copilot-file');
+  fs.writeFileSync(setBlocker, 'keep-set-file\n');
+  assertScopePrecheckRefusal(
+    runCli(setHome, ['link', 'writing', '--engine', 'copilot', '--engine', 'claude'], { COPILOT_HOME: setBlocker }),
+    {
+      home: setHome,
+      scopeDir: path.join(setBlocker, 'skills'),
+      conflictingPath: setBlocker,
+      expectedEntries: ['copilot-file'],
+      fileContent: 'keep-set-file\n',
+      rerun: 'node tools/install.mjs link writing --engine claude --engine copilot',
+    },
+  );
+
+  // 6. --engine all is kept as requested.
+  const allHome = path.join(scratch, 'link-precheck-set-all');
+  fs.mkdirSync(allHome, { recursive: true });
+  const allBlocker = path.join(allHome, 'copilot-file');
+  fs.writeFileSync(allBlocker, 'keep-all-file\n');
+  assertScopePrecheckRefusal(runCli(allHome, ['link', 'writing', '--engine', 'all'], { COPILOT_HOME: allBlocker }), {
+    home: allHome,
+    scopeDir: path.join(allBlocker, 'skills'),
+    conflictingPath: allBlocker,
+    expectedEntries: ['copilot-file'],
+    fileContent: 'keep-all-file\n',
+    rerun: 'node tools/install.mjs link writing --engine all',
+  });
+});
+
+test('link keeps automatic detection and the requested set in its rerun help after a refusal', () => {
+  const home = path.join(scratch, 'link-precheck-auto-set');
+  const claudeDir = path.join(home, '.claude');
+  fs.mkdirSync(claudeDir, { recursive: true });
+  const skillsBlocker = path.join(claudeDir, 'skills');
+  fs.writeFileSync(skillsBlocker, 'keep-claude-skills-file\n');
+  const result = runCli(home, ['link', 'writing']);
+  const combined = `${result.stdout}\n${result.stderr}`;
+  assert.equal(result.status, 1, combined);
+  const errorText = result.stderr
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('error   '))
+    .join('\n');
+  assert.ok(errorText.includes(skillsBlocker), `expected blocking path in error:\n${combined}`);
+  assert.ok(errorText.includes('claude'), `expected engine name claude in error:\n${combined}`);
+  assert.match(errorText, /no skill links or hook settings/i, `expected unchanged-state notice:\n${combined}`);
+  assertRerunHelp(result.stderr, 'node tools/install.mjs link writing');
+  assert.doesNotMatch(combined, /^linked\s/m, `expected no linked output:\n${combined}`);
+  assert.deepEqual(fs.readdirSync(home), ['.claude'], 'no new entries under home');
+  assert.deepEqual(fs.readdirSync(claudeDir), ['skills'], 'no new entries under .claude');
+  assert.equal(fs.readFileSync(skillsBlocker, 'utf8'), 'keep-claude-skills-file\n', 'blocking file preserved');
+});
+
+test(
+  'link refuses a broken symbolic link whose target traverses a regular file before creating any engine directories',
+  { skip: process.platform === 'win32' },
+  () => {
+    const home = path.join(scratch, 'link-precheck-enotdir-link');
+    fs.mkdirSync(home, { recursive: true });
+    const regFile = path.join(home, 'reg-file');
+    fs.writeFileSync(regFile, 'keep-regular-file\n');
+    const linkTarget = path.join(regFile, 'child');
+    const copLink = path.join(home, 'cop');
+    fs.symlinkSync(linkTarget, copLink);
+    assertScopePrecheckRefusal(
+      runCli(home, ['link', '--engine', 'claude', '--engine', 'copilot'], {
+        COPILOT_HOME: copLink,
+      }),
+      {
+        home,
+        scopeDir: path.join(copLink, 'skills'),
+        conflictingPath: copLink,
+        errorCode: 'ENOTDIR',
+        expectedEntries: ['cop', 'reg-file'],
+        filePath: regFile,
+        fileContent: 'keep-regular-file\n',
+        linkPath: copLink,
+        linkTarget,
+        rerun: 'node tools/install.mjs link --engine claude --engine copilot',
+      },
+    );
+  },
+);
+
+test(
+  'link reports the directories it created when a later scope directory cannot be created',
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  () => {
+    const home = path.join(scratch, 'link-create-failure');
+    const readOnly = path.join(home, 'ro');
+    fs.mkdirSync(readOnly, { recursive: true });
+    fs.chmodSync(readOnly, 0o555);
+    try {
+      const result = runCli(home, ['link', '--engine', 'claude', '--engine', 'copilot'], {
+        COPILOT_HOME: path.join(readOnly, 'cop'),
+      });
+      const combined = `${result.stdout}\n${result.stderr}`;
+      assert.equal(result.status, 1, combined);
+      const errorText = result.stderr
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('error   '))
+        .join('\n');
+      assert.ok(errorText.includes(path.join(readOnly, 'cop', 'skills')), `expected scope dir in error:\n${combined}`);
+      assert.ok(errorText.includes('copilot'), `expected engine name copilot in error:\n${combined}`);
+      assert.ok(errorText.includes('EACCES'), `expected error code in error:\n${combined}`);
+      assert.ok(errorText.includes(path.join(home, '.claude')), `expected created directory in error:\n${combined}`);
+      assert.match(errorText, /no skill links or hook settings/i, `expected unchanged-state notice:\n${combined}`);
+      assert.match(result.stderr, /^help {4}/m, `expected actionable help line:\n${result.stderr}`);
+      assertRerunHelp(result.stderr, 'node tools/install.mjs link --engine claude --engine copilot');
+      assert.doesNotMatch(result.stderr, /node:fs/, `expected no Node fs stack trace:\n${result.stderr}`);
+      assert.doesNotMatch(result.stderr, /^\s+at /m, `expected no Node stack frames:\n${result.stderr}`);
+      assert.doesNotMatch(combined, /^linked\s/m, `expected no linked output:\n${combined}`);
+      assert.deepEqual(fs.readdirSync(path.join(home, '.claude', 'skills')), [], 'no skill links created');
+      assert.deepEqual(fs.readdirSync(readOnly), [], 'nothing created under the read-only directory');
+    } finally {
+      fs.chmodSync(readOnly, 0o755);
+    }
+  },
+);
+
+// external-ref: synthetic home path exercising cross-platform Windows path rules
+const simulatedWindowsHome = 'C:\\Users\\tester';
+
+test('simulated win32 COPILOT_HOME rejects unqualified or device paths and accepts drive-qualified or UNC paths', () => {
+  const rejected = [
+    '\\copilot',
+    '/copilot',
+    '\\\\',
+    '\\\\server',
+    '\\\\server\\',
+    '\\\\?\\UNC\\server',
+    '\\\\?\\C:copilot',
+    '\\\\.\\pipe',
+    '\\/server\\share',
+  ];
+  for (const value of rejected) {
+    assert.throws(
+      () =>
+        resolveEngines({
+          requested: ['copilot'],
+          host: { platform: 'win32', home: simulatedWindowsHome, env: { COPILOT_HOME: value } },
+          sourceRoot: root,
+          hasCommand: () => false,
+        }),
+      (error) => {
+        assert.ok(error instanceof EngineEnvironmentError, `expected EngineEnvironmentError for ${value}`);
+        assert.ok(
+          error.message.includes('COPILOT_HOME must be an absolute path without leading or trailing whitespace'),
+          `missing prefix for ${value}: ${error.message}`,
+        );
+        assert.ok(
+          error.message.includes('including a drive letter or \\\\server\\share on Windows'),
+          `missing Windows wording for ${value}: ${error.message}`,
+        );
+        assert.ok(error.message.includes(JSON.stringify(value)), `missing quoted value for ${value}: ${error.message}`);
+        return true;
+      },
+      `expected win32 refusal for ${value}`,
+    );
+  }
+
+  const accepted = [
+    'C:\\copilot',
+    'C:/copilot',
+    '\\\\server\\share',
+    '\\\\server\\share\\copilot',
+    '//server/share/copilot',
+    '\\\\?\\C:\\copilot',
+    '\\\\?\\UNC\\server\\share\\copilot',
+  ];
+  for (const value of accepted) {
+    const resolved = resolveEngines({
+      requested: ['copilot'],
+      host: { platform: 'win32', home: simulatedWindowsHome, env: { COPILOT_HOME: value } },
+      sourceRoot: root,
+      hasCommand: () => false,
+    });
+    assert.equal(resolved.skillScopes.length, 1, `expected single scope for ${value}`);
+    assert.equal(resolved.skillScopes[0].dir, path.win32.join(value, 'skills'), `unexpected skillDir for ${value}`);
+  }
+});
+
+test('simulated win32 runInstall refuses unqualified COPILOT_HOME in explicit and automatic link modes before info output', () => {
+  for (const value of ['\\copilot', '/copilot', '\\\\server']) {
+    for (const args of [['link', '--engine', 'copilot'], ['link']]) {
+      const info = [];
+      const errors = [];
+      const status = runInstall(args, {
+        host: { platform: 'win32', home: simulatedWindowsHome, env: { COPILOT_HOME: value } },
+        sourceRoot: root,
+        hasCommand: () => false,
+        out: {
+          info: (line) => info.push(line),
+          error: (line) => errors.push(line),
+        },
+      });
+      const label = `${value} (${args.join(' ')})`;
+      assert.equal(status, 1, `${label}: expected exit 1, got ${status}\n${info.join('\n')}\n${errors.join('\n')}`);
+      assert.deepEqual(info, [], `${label}: expected no info output before refusal\n${info.join('\n')}`);
+      const errorText = errors.join('\n');
+      assert.ok(
+        errorText.includes('error   COPILOT_HOME must be an absolute path without leading or trailing whitespace'),
+        `${label}: missing error prefix:\n${errorText}`,
+      );
+      assert.ok(
+        errorText.includes('including a drive letter or \\\\server\\share on Windows'),
+        `${label}: missing Windows guidance:\n${errorText}`,
+      );
+    }
+  }
+});
+
+test('copilot link emits advisory provider warnings for unset home, separate absolute home, partial link, and canonicalPath forwarding', () => {
+  const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // (a) Unset COPILOT_HOME with both personal skill and installed Peer plugin: exits 0, emits both warnings, preserves seeded entries.
+  const unsetHome = path.join(scratch, 'copilot-link-warnings-unset');
+  const unsetCopilot = path.join(unsetHome, '.copilot');
+  const personalSkill = path.join(unsetCopilot, 'skills', 'write-for-humans');
+  fs.mkdirSync(personalSkill, { recursive: true });
+  fs.writeFileSync(path.join(personalSkill, 'SKILL.md'), '---\nname: write-for-humans\n---\n');
+  const installedPlugin = path.join(unsetCopilot, 'installed-plugins', 'peer', 'peer');
+  fs.mkdirSync(path.join(installedPlugin, 'skills'), { recursive: true });
+  const beforeSeeded = fs.readdirSync(unsetCopilot, { recursive: true }).sort();
+
+  const unsetResult = runCli(unsetHome, ['link', 'writing', '--engine', 'copilot']);
+  assert.equal(unsetResult.status, 0, unsetResult.stderr);
+  assert.match(
+    unsetResult.stdout,
+    new RegExp(`^warning copilot:.*${escapeRegex(personalSkill)}`, 'm'),
+    `expected personal-skill warning on link:\n${unsetResult.stdout}`,
+  );
+  assert.match(
+    unsetResult.stdout,
+    new RegExp(`^warning copilot:.*${escapeRegex(installedPlugin)}`, 'm'),
+    `expected local-plugin warning on link:\n${unsetResult.stdout}`,
+  );
+  assert.deepEqual(fs.readdirSync(unsetCopilot, { recursive: true }).sort(), beforeSeeded);
+
+  // (b) Separate absolute COPILOT_HOME warns on local Peer plugin without warning on ~/.agents/skills.
+  const absHome = path.join(scratch, 'copilot-link-warnings-absolute');
+  const sharedSkill = path.join(absHome, '.agents', 'skills', 'write-for-humans');
+  fs.mkdirSync(sharedSkill, { recursive: true });
+  const customCopilot = path.join(absHome, 'custom-copilot');
+  const customPlugin = path.join(customCopilot, 'installed-plugins', 'peer', 'peer');
+  fs.mkdirSync(path.join(customPlugin, 'skills'), { recursive: true });
+
+  const absResult = runCli(absHome, ['link', 'writing', '--engine', 'copilot'], { COPILOT_HOME: customCopilot });
+  assert.equal(absResult.status, 0, absResult.stderr);
+  assert.match(
+    absResult.stdout,
+    new RegExp(`^warning copilot:.*${escapeRegex(customPlugin)}`, 'm'),
+    `expected local-plugin warning for absolute home:\n${absResult.stdout}`,
+  );
+  assert.doesNotMatch(
+    absResult.stdout + absResult.stderr,
+    new RegExp(escapeRegex(sharedSkill)),
+    `separate absolute COPILOT_HOME must not warn about ~/.agents/skills:\n${absResult.stdout}${absResult.stderr}`,
+  );
+
+  // (c) Partial link (foreign directory causes exit 1) still emits advisory provider warnings.
+  const partialHome = path.join(scratch, 'copilot-link-warnings-partial');
+  const partialPersonal = path.join(partialHome, '.copilot', 'skills', 'write-for-humans');
+  fs.mkdirSync(partialPersonal, { recursive: true });
+  const partialPlugin = path.join(partialHome, '.copilot', 'installed-plugins', 'peer', 'peer');
+  fs.mkdirSync(path.join(partialPlugin, 'skills'), { recursive: true });
+  const foreignOccupant = path.join(partialHome, '.agents', 'skills', 'write-pr');
+  fs.mkdirSync(foreignOccupant, { recursive: true });
+
+  const partialResult = runCli(partialHome, ['link', 'writing', '--engine', 'copilot']);
+  assert.equal(
+    partialResult.status,
+    1,
+    `expected exit 1 on partial link:\n${partialResult.stdout}\n${partialResult.stderr}`,
+  );
+  assert.equal(fs.lstatSync(path.join(partialHome, '.agents', 'skills', 'write-for-humans')).isSymbolicLink(), true);
+  assert.match(
+    partialResult.stdout,
+    new RegExp(`^warning copilot:.*${escapeRegex(partialPersonal)}`, 'm'),
+    `expected personal-skill warning on partial link:\n${partialResult.stdout}`,
+  );
+  assert.match(
+    partialResult.stdout,
+    new RegExp(`^warning copilot:.*${escapeRegex(partialPlugin)}`, 'm'),
+    `expected local-plugin warning on partial link:\n${partialResult.stdout}`,
+  );
+
+  // (d) runInstall link forwards canonicalPath to providerWarnings: aliasing ~/.copilot/skills to ~/.agents/skills suppresses the alternate-skill warning while keeping the plugin warning.
+  const aliasHome = path.join(scratch, 'copilot-link-warnings-canonical');
+  const aliasPersonal = path.join(aliasHome, '.copilot', 'skills', 'write-for-humans');
+  fs.mkdirSync(aliasPersonal, { recursive: true });
+  const aliasPlugin = path.join(aliasHome, '.copilot', 'installed-plugins', 'peer', 'peer');
+  fs.mkdirSync(path.join(aliasPlugin, 'skills'), { recursive: true });
+  const altDir = path.resolve(path.join(aliasHome, '.copilot', 'skills'));
+  const activeDir = path.resolve(path.join(aliasHome, '.agents', 'skills'));
+  const info = [];
+  const errors = [];
+  const status = runInstall(['link', 'writing', '--engine', 'copilot'], {
+    host: { platform: process.platform, env: {}, home: aliasHome },
+    sourceRoot: root,
+    canonicalPath: (dir) => {
+      const resolved = path.resolve(dir);
+      return resolved === altDir || resolved === activeDir ? '/virtual/shared-copilot-skills' : resolved;
+    },
+    out: {
+      info: (line) => info.push(line),
+      error: (line) => errors.push(line),
+    },
+  });
+  assert.equal(status, 0, errors.join('\n'));
+  const infoText = info.join('\n');
+  assert.match(
+    infoText,
+    new RegExp(`^warning copilot:.*${escapeRegex(aliasPlugin)}`, 'm'),
+    `expected plugin warning with aliased canonicalPath:\n${infoText}`,
+  );
+  assert.doesNotMatch(
+    infoText,
+    new RegExp(escapeRegex(aliasPersonal)),
+    `canonicalPath forwarding must suppress alternate-skill warning when dirs alias:\n${infoText}`,
+  );
 });

@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { captureEvidence } from './capture.mjs';
 import { requireUsableStore } from './store-location.mjs';
 import * as support from './test-support.mjs';
 import { MODES_ENFORCED, repository, withMode } from './test-support.mjs';
+
+function scratchDirectory(t) {
+  const outer = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), 'evidence store é-')));
+  t.after(() => fs.rmSync(outer, { recursive: true, force: true }));
+  return outer;
+}
 
 function aligned(t, ignored = true) {
   const fixture = repository(t);
@@ -14,15 +21,20 @@ function aligned(t, ignored = true) {
   fixture.git(['add', '-A']);
   fixture.git(['commit', '-q', '-m', 'initial']);
   const sentinel = path.join(fixture.outer, 'check ran');
+  const considered = [];
   const registry = [
     {
       name: 'marker',
       command: process.execPath,
       args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(sentinel)}, 'ran')`],
       cwd: fixture.root,
+      applies: () => {
+        considered.push('marker');
+        return true;
+      },
     },
   ];
-  return { ...fixture, registry, sentinel };
+  return { ...fixture, registry, sentinel, considered };
 }
 
 for (const kind of ['source', 'git', 'alias']) {
@@ -39,11 +51,39 @@ for (const kind of ['source', 'git', 'alias']) {
       (error) => error.code === 'store-location',
       'only the designated local store may be inside the checkout; Git storage is never an output store',
     );
+    assert.deepEqual(fixture.considered, [], 'no check is considered on a refused output location');
     assert.equal(fs.existsSync(fixture.sentinel), false, 'no check runs on a refused output location');
     assert.deepEqual(fs.readdirSync(fixture.root).sort(), before, 'refusal adds no source entries');
     if (kind !== 'alias') assert.equal(fs.existsSync(out), false, 'refusal creates no output directory');
   });
 }
+
+// Positive control for the in-process `applies()` observation used by the
+// refusal tests: an accepted store reaches check consideration and records it
+// through the shared fixture without spawning a child process.
+test('capture considers a registered check when the store location is accepted', (t) => {
+  const fixture = aligned(t);
+  const [check] = fixture.registry;
+  const out = path.join(fixture.outer, 'accepted store');
+  const { record } = captureEvidence({
+    root: fixture.root,
+    registry: [
+      {
+        ...check,
+        applies: () => {
+          assert.equal(check.applies(), true);
+          return { applies: false, rationale: 'positive control records check consideration without spawning a child' };
+        },
+      },
+    ],
+    out,
+    env: fixture.env,
+  });
+  assert.deepEqual(fixture.considered, ['marker'], 'an accepted store reaches check consideration');
+  assert.equal(record.result, 'pass');
+  assert.equal(record.outcomes[0].outcome, 'skipped');
+  assert.equal(fs.existsSync(fixture.sentinel), false, 'the skipped control starts no child');
+});
 
 test('capture refuses a linked default store without writing through it', (t) => {
   const fixture = aligned(t);
@@ -58,6 +98,7 @@ test('capture refuses a linked default store without writing through it', (t) =>
     () => captureEvidence({ root: fixture.root, registry: fixture.registry, env: fixture.env }),
     (error) => error.code === 'store-location',
   );
+  assert.deepEqual(fixture.considered, []);
   assert.equal(fs.existsSync(fixture.sentinel), false);
   assert.deepEqual(fs.readdirSync(target), [], 'the link target stays untouched');
 });
@@ -68,6 +109,7 @@ test('capture refuses an unignored default store before creating it or running c
     () => captureEvidence({ root: fixture.root, registry: fixture.registry, env: fixture.env }),
     (error) => error.code === 'store-not-ignored',
   );
+  assert.deepEqual(fixture.considered, []);
   assert.equal(fs.existsSync(fixture.sentinel), false);
   assert.equal(fs.existsSync(path.join(fixture.root, '.verification-logs')), false);
 });
@@ -99,6 +141,7 @@ for (const kind of ['work tree', 'alias', 'git storage', 'discovery ceiling']) {
       (error) => error.code === 'store-location',
       'another checkout or its Git storage is never a capture store',
     );
+    assert.deepEqual(fixture.considered, [], 'no check is considered');
     assert.equal(fs.existsSync(fixture.sentinel), false, 'no check runs');
     assert.deepEqual(fs.readdirSync(other.root).sort(), before, 'nothing is added to the other checkout');
     assert.equal(
@@ -112,8 +155,8 @@ for (const kind of ['work tree', 'alias', 'git storage', 'discovery ceiling']) {
 // Tests retain copies of a capture inside the fixture's non-ASCII temporary
 // directory; the copy must keep every nested entry, its name and its bytes.
 test('copyTree copies nested entries with non-ASCII names and their exact bytes to a new directory', (t) => {
-  const fixture = repository(t);
-  const source = path.join(fixture.outer, 'capture é');
+  const outer = scratchDirectory(t);
+  const source = path.join(outer, 'capture é');
   const files = {
     'record.json': Buffer.from('{"result":"pass"}\n'),
     'artifacts/ünïcode name.txt': Buffer.from('text é\r\n'),
@@ -123,7 +166,7 @@ test('copyTree copies nested entries with non-ASCII names and their exact bytes 
     fs.mkdirSync(path.dirname(path.join(source, file)), { recursive: true });
     fs.writeFileSync(path.join(source, file), bytes);
   }
-  const target = path.join(fixture.outer, 'retained copy é');
+  const target = path.join(outer, 'retained copy é');
   assert.equal(typeof support.copyTree, 'function', 'test support provides copyTree');
   support.copyTree(source, target);
   const listed = (directory) =>
@@ -142,8 +185,8 @@ test(
   'withMode holds a mode during its run and restores the original after a return, a throw and a rejection',
   { skip: process.platform === 'win32' ? 'Windows keeps no POSIX mode bits' : false },
   async (t) => {
-    const fixture = repository(t);
-    const entry = path.join(fixture.outer, 'mode fixture');
+    const outer = scratchDirectory(t);
+    const entry = path.join(outer, 'mode fixture');
     fs.mkdirSync(entry);
     fs.chmodSync(entry, 0o750);
     const mode = () => fs.statSync(entry).mode & 0o777;
@@ -161,13 +204,25 @@ test(
       /^Error: planted throw$/u,
     );
     assert.equal(mode(), 0o750, 'restored after a throw');
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
     const pending = withMode(entry, 0o300, async () => {
       assert.equal(mode(), 0o300, 'the mode holds until the run settles');
-      await new Promise((resolve) => setImmediate(resolve));
+      await gate;
       assert.equal(mode(), 0o300, 'the mode still holds across an await');
       throw new Error('planted rejection');
     });
-    await assert.rejects(pending, /^Error: planted rejection$/u);
+    const observe = async () => {
+      try {
+        const stat = await fs.promises.stat(entry);
+        assert.equal(stat.mode & 0o777, 0o300, 'the mode holds outside the callback while unsettled');
+      } finally {
+        release();
+      }
+    };
+    await Promise.all([observe(), assert.rejects(pending, /^Error: planted rejection$/u)]);
     assert.equal(mode(), 0o750, 'restored after a rejection');
   },
 );
@@ -188,6 +243,7 @@ test(
         'a failure other than a missing path is a store-location refusal, not a raw system error',
       ),
     );
+    assert.deepEqual(fixture.considered, [], 'no check is considered');
     assert.equal(fs.existsSync(fixture.sentinel), false, 'no check runs');
   },
 );
@@ -212,6 +268,7 @@ test(
               "check --out or the store's permissions",
       ),
     );
+    assert.deepEqual(fixture.considered, [], 'no check is considered');
     assert.equal(fs.existsSync(fixture.sentinel), false, 'no check runs');
   },
 );
@@ -237,6 +294,7 @@ test(
       );
       assert.deepEqual(fs.readdirSync(out), [], 'no lock or attempt is left in the store');
     });
+    assert.deepEqual(fixture.considered, [], 'no check is considered');
     assert.equal(fs.existsSync(fixture.sentinel), false, 'no check runs');
   },
 );
@@ -262,6 +320,7 @@ test(
       ),
     );
     assert.deepEqual(fs.readdirSync(out), [], 'the lock taken is released and nothing else is left');
+    assert.deepEqual(fixture.considered, [], 'no check is considered');
     assert.equal(fs.existsSync(fixture.sentinel), false, 'no check runs');
   },
 );
@@ -288,6 +347,7 @@ for (const route of ['input link', 'real input target', 'checkout alias']) {
       (error) => error.code === 'store-location',
       'linked inputs remain inputs after canonicalization, including their real targets',
     );
+    assert.deepEqual(fixture.considered, [], 'no check is considered');
     assert.equal(fs.existsSync(fixture.sentinel), false, 'no check runs');
     assert.deepEqual(fs.readdirSync(input).sort(), before, 'the dependency input receives no generated output');
     assert.equal(fs.readFileSync(path.join(input, 'package.txt'), 'utf8'), 'installed input\n');
@@ -312,6 +372,7 @@ test(
         error.cause instanceof Error &&
         error.cause.code === 'ELOOP',
     );
+    assert.deepEqual(fixture.considered, [], 'no check is considered');
     assert.equal(fs.existsSync(fixture.sentinel), false, 'no check runs');
     assert.equal(fs.existsSync(out), false, 'no store is created');
   },

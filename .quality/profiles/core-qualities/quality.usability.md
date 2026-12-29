@@ -1,6 +1,6 @@
 # Usability
 
-Authority: `quality:corrabora/core-qualities/usability`
+Authority: `quality:corrobora/core-qualities/usability`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ People can discover, learn, operate, recover, and automate the available interac
 
 **Discoverability.** A person can determine what the subject offers and whether it fits their need from its visible description and interaction surfaces.
 
-- Stable identifier: `quality:corrabora/core-qualities/usability#US1`
+- Stable identifier: `quality:corrobora/core-qualities/usability#US1`
 - Applicability: always considered
 - Scenario prompts:
   - Begin at the shipped entry point and locate a named capability without inspecting its implementation.
@@ -24,7 +24,7 @@ People can discover, learn, operate, recover, and automate the available interac
 
 **Learnability.** The path from no prior knowledge to first success is short, documented, complete, and honest about prerequisites.
 
-- Stable identifier: `quality:corrabora/core-qualities/usability#US2`
+- Stable identifier: `quality:corrobora/core-qualities/usability#US2`
 - Applicability: always considered
 - Scenario prompts:
   - Have a competent newcomer complete a first-success journey from a clean environment.
@@ -36,7 +36,7 @@ People can discover, learn, operate, recover, and automate the available interac
 
 **Operability and defaults.** Routine tasks require proportionate effort, use consistent vocabulary, and begin from defaults that do not surprise in a harmful direction.
 
-- Stable identifier: `quality:corrabora/core-qualities/usability#US3`
+- Stable identifier: `quality:corrobora/core-qualities/usability#US3`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise recurring tasks in clean and previously configured environments, including dangerous defaults.
@@ -48,7 +48,7 @@ People can discover, learn, operate, recover, and automate the available interac
 
 **Error prevention and recovery.** Irreversible effects are difficult to trigger accidentally, errors name corrective action, and partial failures state the resulting condition.
 
-- Stable identifier: `quality:corrabora/core-qualities/usability#US4`
+- Stable identifier: `quality:corrobora/core-qualities/usability#US4`
 - Applicability: always considered
 - Scenario prompts:
   - Induce representative mistakes, irreversible requests, and partial failures.
@@ -60,7 +60,7 @@ People can discover, learn, operate, recover, and automate the available interac
 
 **Self-descriptiveness and assistance.** Responses explain current state and requirements with actionable detail, and descriptive surfaces match the behavior that is available.
 
-- Stable identifier: `quality:corrabora/core-qualities/usability#US5`
+- Stable identifier: `quality:corrobora/core-qualities/usability#US5`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise success, refusal, and degraded states using only information available at the interaction boundary.
@@ -72,7 +72,7 @@ People can discover, learn, operate, recover, and automate the available interac
 
 **Accessibility.** Interaction surfaces remain meaningful without color or interactivity and provide machine-readable forms where text scraping would otherwise be required.
 
-- Stable identifier: `quality:corrabora/core-qualities/usability#US6`
+- Stable identifier: `quality:corrobora/core-qualities/usability#US6`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise relevant non-color, non-interactive, assistive, and constrained environments.

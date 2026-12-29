@@ -11,7 +11,8 @@ import path from 'node:path';
 import { ordinal, readJson, writeJson } from './common.mjs';
 import { ENGINES, ENGINE_DEFAULT_VERBOSITY, effortLabel } from './engines.mjs';
 import { loadSuite } from './suite.mjs';
-import { cellAttempts, resolveRunDir } from './run.mjs';
+import { verifySourceSnapshot } from './materialize.mjs';
+import { assertAttemptStatus, cellAttempts, resolveRunDir } from './run.mjs';
 import { CLASSIFIER_BEFORE_RECORDS } from './inspect.mjs';
 import { compareSuites, loadRevisedSuite, REVISED_SUITES_DIR } from './revise.mjs';
 
@@ -85,10 +86,60 @@ function semanticResult(caseDef, cellKey, effective, judgments) {
   return { status, criteria, observed };
 }
 
+/**
+ * Refuse a chosen `behavioral` or `diagnostic-only` attempt whose
+ * `attempt.json` and `inspection.json` come from different (re)inspections,
+ * as an interrupted reinspection can leave them. The pair must agree on the
+ * classifier version and inspection time (when either carries a classifier;
+ * a pair with neither, or with matching versions and no times, predates
+ * those fields), the verdict, and certification eligibility in either
+ * direction. A status-only change under a repeated clock, with every
+ * compared field equal, is not detected.
+ */
+function assertCoherentPair(cellKey, attemptDir, attempt, inspection) {
+  const mismatches = [];
+  if (attempt.classifier !== undefined || inspection.classifier !== undefined) {
+    const version = [attempt.classifier?.version ?? null, inspection.classifier?.version ?? null];
+    const inspectedAt = [attempt.classifier?.inspectedAt ?? null, inspection.classifier?.inspectedAt ?? null];
+    if (version[0] !== version[1]) mismatches.push(`classifier version ${version[0]} against ${version[1]}`);
+    if (inspectedAt[0] !== inspectedAt[1])
+      mismatches.push(`classifier inspectedAt ${inspectedAt[0]} against ${inspectedAt[1]}`);
+  }
+  const verdict = [attempt.verdict ?? null, inspection.verdict ?? null];
+  if (verdict[0] !== verdict[1]) mismatches.push(`verdict ${verdict[0]} against ${verdict[1]}`);
+  const eligible = [
+    attempt.observedIsolation?.certificationEligible ?? null,
+    inspection.observedIsolation?.certificationEligible ?? null,
+  ];
+  if (eligible[0] !== eligible[1])
+    mismatches.push(`observed isolation certificationEligible ${eligible[0]} against ${eligible[1]}`);
+  if (mismatches.length === 0) return;
+  const runDir = path.resolve(
+    attemptDir,
+    ...(path.basename(attemptDir).startsWith('retry-') ? ['..'] : []),
+    '..',
+    '..',
+    '..',
+    '..',
+  );
+  throw new Error(
+    `cell ${cellKey}: ${path.join(attemptDir, 'attempt.json')} and ${path.join(attemptDir, 'inspection.json')} disagree (${mismatches.join('; ')}), so they come from different inspections, as an interrupted reinspection leaves them; rerun node tests/skills/run.mjs inspect --run-dir ${shellQuote(runDir)} to rewrite a coherent pair, or preserve the run directory as evidence and rerun in a new run directory`,
+  );
+}
+
+/** `value` as one POSIX shell word: single-quoted, each embedded single quote written as '\''. */
+function shellQuote(value) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 function cellStatus(caseDef, engine, replicate, cellDir, judgments) {
   const attempts = cellAttempts(cellDir);
   const cellKey = `${caseDef.id}/${engine}/${ordinal(replicate)}`;
+  for (const attempt of attempts) assertAttemptStatus(attempt.status, `${cellKey} (${attempt.id})`);
   const behavioral = attempts.filter((attempt) => attempt.status === 'behavioral').at(-1) ?? null;
+  const diagnostic = !behavioral
+    ? (attempts.filter((attempt) => attempt.status === 'diagnostic-only').at(-1) ?? null)
+    : null;
   // An attempt recorded before the verbosity dimension existed ran at the engine default.
   const base = {
     cell: cellKey,
@@ -98,18 +149,19 @@ function cellStatus(caseDef, engine, replicate, cellDir, judgments) {
       reason: attempt.reason,
       verdict: attempt.verdict,
     })),
-    effective: behavioral?.id ?? null,
+    effective: behavioral?.id ?? diagnostic?.id ?? null,
     model: attempts[0]?.model ?? null,
     effort: attempts[0]?.effort ?? null,
     verbosity: attempts.length ? (attempts[0].verbosity ?? ENGINE_DEFAULT_VERBOSITY) : null,
   };
   if (attempts.length === 0) return { ...base, status: 'missing', deterministic: null, semantic: null };
-  if (!behavioral) return { ...base, status: 'transport-failure', deterministic: null, semantic: null };
+  const chosen = behavioral ?? diagnostic;
+  if (!chosen) return { ...base, status: 'transport-failure', deterministic: null, semantic: null };
   // The latest inspection judges the cell; earlier ones stay beside it as
   // inspection.NNN.json (see reinspect.mjs) and are named here for the audit.
-  const inspection = readJson(
-    path.join(cellDir, behavioral.id === attempts[0].id ? '' : behavioral.id, 'inspection.json'),
-  );
+  const chosenDir = path.join(cellDir, chosen.id === attempts[0].id ? '' : chosen.id);
+  const inspection = readJson(path.join(chosenDir, 'inspection.json'));
+  assertCoherentPair(cellKey, chosenDir, chosen, inspection);
   const classifier = inspection.classifier ?? CLASSIFIER_BEFORE_RECORDS;
   const deterministic = {
     verdict: inspection.verdict,
@@ -122,6 +174,7 @@ function cellStatus(caseDef, engine, replicate, cellDir, judgments) {
       verdict: entry.verdict,
     })),
   };
+  if (!behavioral && diagnostic) return { ...base, status: 'diagnostic-only', deterministic, semantic: null };
   if (inspection.verdict === 'premise-not-met')
     return { ...base, status: 'premise-not-met', deterministic, semantic: null };
   const semantic = semanticResult(caseDef, cellKey, behavioral, judgments);
@@ -140,8 +193,12 @@ function cellStatus(caseDef, engine, replicate, cellDir, judgments) {
  * cell makes the case `unstable`. A cell with no result yet (premise not met,
  * transport failure with no behavioral retry, or missing) is neither a pass
  * nor a fail: it leaves the case `blocked` until resolved in a new cell or
- * run. `ungraded` means a grader is still needed; `incomplete` means fewer
- * cells than the bar asks for.
+ * run. `diagnostic-only` means a cell's observed isolation failed, so its
+ * verdict is reported but never certified until the isolation cause is fixed
+ * and the case rerun in a new cell or run. `ungraded` means a grader is still
+ * needed; `incomplete` means fewer cells than the bar asks for. Precedence:
+ * `unstable` > `blocked` > `diagnostic-only` > `ungraded` > `incomplete` >
+ * `certified`.
  */
 function rollup(cells, replicates) {
   const counts = {};
@@ -151,6 +208,7 @@ function rollup(cells, replicates) {
   let status;
   if ((counts.fail ?? 0) > 0) status = 'unstable';
   else if (unresolved > 0) status = 'blocked';
+  else if ((counts['diagnostic-only'] ?? 0) > 0) status = 'diagnostic-only';
   else if ((counts.ungraded ?? 0) > 0) status = 'ungraded';
   else if (passed < replicates) status = 'incomplete';
   else status = 'certified';
@@ -240,6 +298,9 @@ export function buildReport({
       `the run's suite snapshot no longer matches its recorded hash ${existing.suite.hash}; the run directory was altered`,
     );
   const recorded = suite;
+  // Certified results name the run's source digest, so the snapshot they ran
+  // against must still match it; raw records stay readable either way.
+  verifySourceSnapshot(location, existing.source);
   let revised = null;
   if (revision !== null) {
     revised = loadRevisedSuite(location, existing, revision, { repo });

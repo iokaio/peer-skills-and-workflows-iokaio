@@ -74,8 +74,10 @@ const SOURCE_PARTS = [
   'hooks',
   '.codex-plugin/plugin.json',
   '.claude-plugin/plugin.json',
+  '.github/plugin/plugin.json',
   '.agents/plugins/marketplace.json',
   '.claude-plugin/archive-reference.json',
+  '.github/plugin/marketplace.json',
   'docs/writing-guidance.md',
   'docs/guidance/adr-format.md',
   'docs/guidance/glossary-format.md',
@@ -100,6 +102,7 @@ const CANDIDATES = [
   ['guidance', /^(?:.*\/)?PLAN-GUIDANCE\.md$/i],
   ['instructions', /^(?:.*\/)?(?:AGENTS|CLAUDE|GEMINI)\.md$/i],
   ['instructions', /^(?:\.(?:claude|codex|agents|gemini|agent)|_agents|_agent)\/.+/],
+  ['instructions', /^\.github\/(?:copilot-instructions\.md|(?:instructions|copilot|skills|agents|hooks)\/.+)$/],
   [
     'guidance',
     /^(?:README|CONTRIBUTING|CONTRIBUTORS|DEVELOPMENT|DEVELOPING|MAINTAINERS|SECURITY|SUPPORT)(?:\.[^/]+)?$/i,

@@ -15,9 +15,18 @@ import {
   observationFor,
   readCounts,
   readSessionIdentity,
+  readSessionText,
+  resolveSessionLog,
+  UUID_PATTERN,
   writeCounts,
 } from './succession.mjs';
-import { antigravityHookDefinitions, decodeHookEvent } from './successor-hook-events.mjs';
+import {
+  antigravityHookDefinitions,
+  COPILOT_HOOK_EVENTS,
+  COPILOT_HOOK_TIMEOUT_SEC,
+  decodeHookEvent,
+} from './successor-hook-events.mjs';
+import { withChainLock, withHookLock } from './successor-lock.mjs';
 import {
   amendTransferSources,
   captureSources,
@@ -247,34 +256,6 @@ export function readChain(root) {
   }
   return s;
 }
-function locked(root, action, retryBusy = false) {
-  const lock = path.join(root, '.lock');
-  let fd;
-  // A hook can race a manual observation. Retry exclusive acquisition only,
-  // never the action or cleanup, and never remove another writer's lock.
-  for (let attempt = 0; ; attempt++) {
-    try {
-      fd = fs.openSync(lock, 'wx', 0o600);
-      break;
-    } catch (e) {
-      if (!retryBusy || e.code !== 'EEXIST' || attempt === 4)
-        throw new Error(
-          `${lock}: ${e.code}; another state update may be active; inspect before removing a stale lock`,
-          {
-            cause: e,
-          },
-        );
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * 2 ** attempt);
-    }
-  }
-  try {
-    fs.writeFileSync(fd, String(process.pid));
-    return action();
-  } finally {
-    fs.closeSync(fd);
-    fs.unlinkSync(lock);
-  }
-}
 function save(s) {
   s.updatedAt = now();
   atomic(controlFile(s.root), s);
@@ -290,15 +271,79 @@ export function sessionPointer(engine, session, host = hostContext()) {
   assert(ENGINES.includes(engine) && typeof session === 'string' && ID.test(session), 'invalid engine/session');
   return path.join(machineBase(host), 'successions', 'sessions', `${engine}-${session}.json`);
 }
+function readPointer(file, engine) {
+  const p = JSON.parse(regular(file));
+  assert(
+    object(p) &&
+      p.version === 1 &&
+      p.engine === engine &&
+      typeof p.session === 'string' &&
+      typeof p.root === 'string' &&
+      path.isAbsolute(p.root),
+    `${file}: invalid session pointer`,
+  );
+  return p;
+}
 export function lookup(engine, session, host = hostContext()) {
   const file = sessionPointer(engine, session, host);
   if (!fs.existsSync(file)) return null;
-  const p = JSON.parse(regular(file));
-  assert(
-    p.version === 1 && p.engine === engine && p.session === session && path.isAbsolute(p.root),
-    `${file}: invalid session pointer`,
-  );
+  const p = readPointer(file, engine);
+  assert(p.session === session, `${file}: invalid session pointer`);
   return readChain(p.root);
+}
+/**
+ * The recorded session id that a command's `session` names. An exact match
+ * wins; otherwise a UUID names the only recorded id that differs in case, and
+ * several such ids are refused. Anything else is returned as given, so the
+ * caller's own exact check refuses it.
+ */
+function recordedSpelling(session, recorded) {
+  if (recorded.includes(session) || !UUID_PATTERN.test(session)) return session;
+  const variants = [...new Set(recorded.filter((id) => id.toLowerCase() === session.toLowerCase()))];
+  assert(
+    variants.length < 2,
+    `session ${session} is ambiguous: it differs only in case from ${variants.join(', ')}; supply the exact id`,
+  );
+  return variants[0] ?? session;
+}
+/**
+ * A chain command's caller under the spelling the chain records for its owner,
+ * designated successor or a retired session of the same engine. Only the
+ * spelling changes; the command still checks what that session may do.
+ */
+export function recordedParticipant(s, caller) {
+  const participants = [s.owner, s.transfer?.successor, ...s.retired].filter((p) => p?.engine === caller.engine);
+  return {
+    ...caller,
+    session: recordedSpelling(
+      caller.session,
+      participants.map((p) => p.session),
+    ),
+  };
+}
+/**
+ * `lookup` for a command's caller, whose id may differ in case from the
+ * recorded one. Exact UUID hits and opaque ids avoid listing the directory;
+ * pointer names are listed only when a UUID has no exact pointer or opens a
+ * differently cased variant on a case-insensitive disk. Hooks use the exact
+ * `lookup`.
+ */
+export function lookupCaller(engine, session, host = hostContext()) {
+  const file = sessionPointer(engine, session, host);
+  if (!UUID_PATTERN.test(session)) return lookup(engine, session, host);
+  if (fs.existsSync(file)) {
+    const p = readPointer(file, engine);
+    if (p.session === session) return readChain(p.root);
+    assert(p.session.toLowerCase() === session.toLowerCase(), `${file}: invalid session pointer`);
+  }
+  const dir = path.dirname(file);
+  if (!fs.existsSync(dir)) return null;
+  const [prefix, suffix] = [`${engine}-`, '.json'];
+  const recorded = fs
+    .readdirSync(dir)
+    .filter((name) => name.startsWith(prefix) && name.endsWith(suffix))
+    .map((name) => name.slice(prefix.length, -suffix.length));
+  return lookup(engine, recordedSpelling(session, recorded), host);
 }
 export function register(s, caller, host = hostContext()) {
   const existing = lookup(caller.engine, caller.session, host);
@@ -324,15 +369,17 @@ export function currentSession({ engine, session, log, host = hostContext() }) {
     log = found.log;
     session = found.session;
   } else session = given;
+  const admitted = resolveSessionLog(engine, log, host);
   assert(
     text(session),
     'current session identity is unavailable; use succession.mjs marker and locate, then supply --session and --log',
   );
-  log = resolveTranscript(log);
-  const observed = readSessionIdentity(engine, fs.readFileSync(log, 'utf8'), log);
+  // The Copilot log is already resolved; resolving it again could follow a changed link.
+  log = engine === 'copilot' ? admitted : resolveTranscript(log);
+  const observed = readSessionIdentity(engine, readSessionText(engine, log), log);
   const established = establishLog(engine, log, observed, session);
   assert(established.ok, `cannot establish current session: ${established.reason}`);
-  return { engine, session, log };
+  return { engine, session: observed.session, log };
 }
 function localStorage(workspace) {
   const local = localDirectory(workspace);
@@ -366,7 +413,7 @@ export function initialize({
   const existing = lookup(caller.engine, caller.session, host);
   if (existing?.status === 'disabled' && existing.workspace === workspace && existing.task === task) {
     owner(existing, caller);
-    return locked(existing.root, () => {
+    return withChainLock(existing.root, () => {
       const s = readChain(existing.root);
       assert(s.status === 'disabled', 'chain changed while re-enabling; inspect its current state');
       observeState(s);
@@ -425,7 +472,7 @@ export function initialize({
     createdAt: now(),
     updatedAt: now(),
   };
-  return locked(root, () => {
+  return withChainLock(root, () => {
     observeState(s);
     save(s);
     register(s, caller, host);
@@ -435,7 +482,7 @@ export function initialize({
 function observeState(s, caller = s.owner) {
   const before = readCounts(s.counts);
   // Every caller holds the chain lock, which also serializes the producer-log index.
-  const obs = observationFor(caller.engine, caller.log, fs.readFileSync(caller.log, 'utf8'), before, {
+  const obs = observationFor(caller.engine, caller.log, readSessionText(caller.engine, caller.log), before, {
     producerIndexFile: path.join(s.root, 'antigravity-producer-logs.json'),
   });
   assert(obs.session === caller.session, 'observed log no longer belongs to the recorded session');
@@ -499,268 +546,269 @@ function verifyConfirmations(t) {
     );
   return history.at(-1)?.file ?? t.confirmation;
 }
-export function update(root, caller, action, options = {}, host = hostContext()) {
-  const apply = () => {
-    const s = readChain(root);
-    if (
-      action === 'resume-cancelled' &&
-      s.status === 'active' &&
-      s.lastCancellation?.nonce === options.nonce &&
-      s.lastCancellation.generation === s.generation
-    ) {
-      owner(s, caller);
-      verifyRecoveryRetry(s, s.lastCancellation, options.recordFile);
-      return s;
-    }
-    if (action === 'finish-transfer' && s.lastRetirement?.nonce === options.nonce) {
-      assert(
-        s.lastRetirement.recovery?.action === 'finish-transfer' && matches(s.lastRetirement.successor, caller),
-        'only the designated successor can retry its committed recovery receipt',
-      );
-      assert(options.retiredTitle === s.lastRetirement.title, 'retry requires the committed RETIRED title');
-      verifyRecoveryRetry(s, s.lastRetirement.recovery, options.recordFile);
-      retirementReceipt(s);
-      return s;
-    }
-    if (action === 'retire' && s.lastRetirement?.nonce === options.nonce) {
-      assert(
-        matches(s.lastRetirement.predecessor, caller),
-        'only the committed predecessor can retry its retirement receipt',
-      );
-      assert(options.retiredTitle === s.lastRetirement.title, 'retry requires the committed RETIRED title');
-      retirementReceipt(s);
-      return s; // Repair a missing receipt; never repeat the ownership transition.
-    }
-    if (action === 'reconfirm' && s.transfer?.phase === 'confirmed' && s.transfer.nonce === options.nonce) {
-      const history = s.transfer.confirmations ?? [];
-      const i = history.findIndex((c) => c.revision === options.revision);
-      if (i > 0 && history[i - 1].revision === options.expectedAcknowledgedRevision) {
-        assert(matches(s.transfer.successor, caller), 'only the designated successor can reconfirm');
-        verifyFrozenSources(s);
-        verifyConfirmations(s.transfer);
-        return s; // Exact retry of a committed acknowledgment.
-      }
-    }
-    if (action === 'amend-transfer' && s.transfer?.nonce === options.nonce && committedAmendment(s, options)) {
-      owner(s, caller);
-      return s; // Exact retry; never recapture or republish.
-    }
-    if (!['accept', 'reconfirm', 'finish-transfer'].includes(action)) owner(s, caller);
-    if (action === 'capture') {
-      assert(
-        s.status === 'active',
-        'capture instructions only while active; reconcile an existing frozen transfer first',
-      );
-      s.instructionSource = captureSources(s, options);
-    } else if (action === 'reconcile-source') {
-      assert(
-        s.status === 'active',
-        'reconcile source limitations only while active; this does not recover a frozen transfer',
-      );
-      s.instructionSource = reconcileSource(s, options);
-    } else if (action === 'observe') {
-      assert(s.status === 'active', `cannot observe as active owner while ${s.status}`);
-      observeState(s);
-    } else if (action === 'policy') {
-      assert(s.status === 'active', 'change policy only while active');
-      s.thresholds = limits(
-        options.compactions ?? s.thresholds['compaction-threshold'],
-        options.turns ?? s.thresholds['turn-threshold'],
-      );
-      observeState(s);
-    } else if (['disable', 'complete'].includes(action)) {
-      assert(s.status === 'active', 'resolve the transfer before disabling or completing the chain');
-      s.status = action === 'disable' ? 'disabled' : 'complete';
-    } else if (action === 'prepare') {
-      assert(s.status === 'active', 'a transfer already exists or the chain is inactive');
-      observeState(s);
-      s.instructionSource = captureSources(s);
-      const content = regular(path.join(root, 'continuation.md'));
-      assert(content.trim(), 'write the continuation record before preparing transfer');
-      const nonce = uuid();
-      const dir = path.join(root, 'handoffs', nonce);
-      fs.mkdirSync(dir, { recursive: true });
-      const instructions = freezeSources(s, dir);
-      fs.writeFileSync(path.join(dir, 'handoff.md'), content, { flag: 'wx', mode: 0o600 });
-      s.status = 'transferring';
-      s.transfer = {
-        nonce,
-        phase: 'prepared',
-        generation: s.generation + 1,
-        handoff: path.join(dir, 'handoff.md'),
-        handoffSha256: crypto.createHash('sha256').update(content).digest('hex'),
-        instructions,
-        successor: null,
-        confirmation: null,
-      };
-    } else if (action === 'amend-transfer') {
-      assert(
-        ['prepared', 'yielded', 'confirmed'].includes(s.transfer?.phase) && s.transfer.nonce === options.nonce,
-        'amend-transfer requires this prepared, yielded or confirmed transfer nonce',
-      );
-      amendTransferSources(s, options);
-    } else if (action === 'cancel-transfer') {
-      assert(
-        s.transfer?.nonce === options.nonce && ['prepared', 'yielded', 'cancelled'].includes(s.transfer.phase),
-        'cancel-transfer requires this prepared or yielded nonce; confirmed transfers cannot be cancelled',
-      );
-      if (s.transfer.phase === 'cancelled') {
-        verifyRecoveryRetry(s, s.transfer.cancellation, options.recordFile);
-        return s;
-      }
-      const evidence = retainRecovery(s, caller, action, options.recordFile, titles(s));
-      s.recoveries = [...(s.recoveries ?? []), evidence];
-      s.transfer.cancellation = evidence;
-      s.transfer.phase = 'cancelled'; // Invalidate accept before any return to task work.
-    } else if (action === 'resume-cancelled') {
-      assert(
-        s.transfer?.nonce === options.nonce && s.transfer.phase === 'cancelled',
-        'resume-cancelled requires the invalidated transfer nonce',
-      );
-      const evidence = retainRecovery(s, caller, action, options.recordFile, titles(s));
-      // New input that prevented the old transfer is captured before work resumes.
-      s.instructionSource = captureSources(s);
-      observeState(s);
-      s.recoveries = [...(s.recoveries ?? []), evidence];
-      s.lastCancellation = evidence;
-      s.transfer = null;
-      s.status = 'active';
-    } else if (action === 'yield') {
-      assert(
-        s.transfer?.phase === 'prepared' && s.transfer.nonce === options.nonce,
-        'yield requires the prepared transfer nonce',
-      );
+function applyUpdate(root, caller, action, options = {}, host = hostContext()) {
+  const s = readChain(root);
+  if (
+    action === 'resume-cancelled' &&
+    s.status === 'active' &&
+    s.lastCancellation?.nonce === options.nonce &&
+    s.lastCancellation.generation === s.generation
+  ) {
+    owner(s, caller);
+    verifyRecoveryRetry(s, s.lastCancellation, options.recordFile);
+    return s;
+  }
+  if (action === 'finish-transfer' && s.lastRetirement?.nonce === options.nonce) {
+    assert(
+      s.lastRetirement.recovery?.action === 'finish-transfer' && matches(s.lastRetirement.successor, caller),
+      'only the designated successor can retry its committed recovery receipt',
+    );
+    assert(options.retiredTitle === s.lastRetirement.title, 'retry requires the committed RETIRED title');
+    verifyRecoveryRetry(s, s.lastRetirement.recovery, options.recordFile);
+    retirementReceipt(s);
+    return s;
+  }
+  if (action === 'retire' && s.lastRetirement?.nonce === options.nonce) {
+    assert(
+      matches(s.lastRetirement.predecessor, caller),
+      'only the committed predecessor can retry its retirement receipt',
+    );
+    assert(options.retiredTitle === s.lastRetirement.title, 'retry requires the committed RETIRED title');
+    retirementReceipt(s);
+    return s; // Repair a missing receipt; never repeat the ownership transition.
+  }
+  if (action === 'reconfirm' && s.transfer?.phase === 'confirmed' && s.transfer.nonce === options.nonce) {
+    const history = s.transfer.confirmations ?? [];
+    const i = history.findIndex((c) => c.revision === options.revision);
+    if (i > 0 && history[i - 1].revision === options.expectedAcknowledgedRevision) {
+      assert(matches(s.transfer.successor, caller), 'only the designated successor can reconfirm');
       verifyFrozenSources(s);
-      verifyCurrentSource(s);
-      s.transfer.phase = 'yielded';
-    } else if (action === 'accept') {
-      assert(
-        s.transfer?.phase === 'yielded' && s.transfer.nonce === options.nonce,
-        'accept requires a yielded transfer with the matching nonce',
-      );
-      assert(
-        !matches(s.owner, caller) && !s.retired.some((r) => matches(r, caller)),
-        'a successor must be a fresh session',
-      );
-      assert(
-        !readCounts(s.counts).sessions.some((r) => r.session === caller.session),
-        'successor session was already used in this chain',
-      );
-      assert(
-        !(s.recoveries ?? []).some(
-          (r) => ['cancel-transfer', 'resume-cancelled'].includes(r.action) && matches(r.successor ?? {}, caller),
-        ),
-        'a cancelled successor must not be reused',
-      );
-      const confirmation = path.join(path.dirname(s.transfer.handoff), 'confirmation.md');
-      const instructions = verifyFrozenSources(s);
-      const confirmationText = regular(confirmation);
-      assert(
-        confirmationText.includes(instructions.sha256),
-        `record continuity, instruction-source digest and UI verification in ${confirmation} before accepting`,
-      );
-      for (const amendment of s.transfer.amendments ?? [])
-        for (const id of [...amendment.newEntryIds, ...(amendment.newLimitationIds ?? [])]) {
-          assert(
-            confirmationText.includes(id),
-            `record the disposition of amended entry ${id} in ${confirmation} before accepting`,
-          );
-        }
-      register(s, caller, host);
-      s.transfer.successor = caller;
-      s.transfer.confirmation = confirmation;
-      s.transfer.confirmationSha256 = crypto.createHash('sha256').update(confirmationText).digest('hex');
-      s.transfer.acknowledgedRevision = s.transfer.revision ?? 0;
-      s.transfer.confirmations = [
-        { revision: s.transfer.acknowledgedRevision, file: confirmation, sha256: s.transfer.confirmationSha256 },
-      ];
-      s.transfer.phase = 'confirmed';
-    } else if (action === 'reconfirm') {
-      const t = s.transfer;
-      assert(t?.phase === 'confirmed' && t.nonce === options.nonce, 'reconfirm requires the confirmed transfer nonce');
-      assert(matches(t.successor, caller), 'only the designated successor can reconfirm');
-      assert(
-        Number.isSafeInteger(options.revision) && options.revision === (t.revision ?? 0),
-        'reconfirm must name the current transfer revision',
-      );
-      const previous = t.acknowledgedRevision ?? 0;
-      assert(
-        Number.isSafeInteger(options.expectedAcknowledgedRevision) && options.expectedAcknowledgedRevision === previous,
-        'expected acknowledged revision must match the previous acknowledgment',
-      );
-      assert(options.revision > previous, 'current transfer revision is already acknowledged');
-      const instructions = verifyFrozenSources(s);
-      const file = path.join(path.dirname(t.handoff), 'revisions', String(options.revision), 'confirmation.md');
-      const content = regular(file);
-      assert(content.includes(instructions.sha256), 'reconfirmation must name the current instruction-source digest');
-      for (const amendment of t.amendments.filter((v) => v.revision > previous))
-        for (const id of [...amendment.newEntryIds, ...(amendment.newLimitationIds ?? [])]) {
-          assert(content.includes(id), `record the disposition of amended entry ${id} before reconfirming`);
-        }
-      verifyConfirmations(t);
-      const history = t.confirmations ?? [
-        {
-          revision: previous,
-          file: t.confirmation,
-          sha256: t.confirmationSha256 ?? crypto.createHash('sha256').update(regular(t.confirmation)).digest('hex'),
-        },
-      ];
-      t.confirmations = [
-        ...history,
-        { revision: options.revision, file, sha256: crypto.createHash('sha256').update(content).digest('hex') },
-      ];
-      t.acknowledgedRevision = options.revision;
-    } else if (action === 'retire' || action === 'finish-transfer') {
-      assert(
-        s.transfer?.phase === 'confirmed' && s.transfer.nonce === options.nonce,
-        'retire requires the successor’s matching confirmation',
-      );
-      assert(
-        options.retiredTitle === titles(s).retired,
-        'verify the predecessor’s exact RETIRED title in Orca, then pass it with --retired-title',
-      );
-      assert(
-        (s.transfer.acknowledgedRevision ?? 0) === (s.transfer.revision ?? 0),
-        `the designated successor must reconfirm transfer revision ${s.transfer.revision} before ownership transfers; its acknowledgment covers revision ${s.transfer.acknowledgedRevision ?? 0}`,
-      );
-      const acknowledged = verifyFrozenSources(s);
-      verifyCurrentSource(s);
-      const latest = verifyConfirmations(s.transfer);
-      if (action === 'finish-transfer') {
+      verifyConfirmations(s.transfer);
+      return s; // Exact retry of a committed acknowledgment.
+    }
+  }
+  if (action === 'amend-transfer' && s.transfer?.nonce === options.nonce && committedAmendment(s, options)) {
+    owner(s, caller);
+    return s; // Exact retry; never recapture or republish.
+  }
+  if (!['accept', 'reconfirm', 'finish-transfer'].includes(action)) owner(s, caller);
+  if (action === 'capture') {
+    assert(
+      s.status === 'active',
+      'capture instructions only while active; reconcile an existing frozen transfer first',
+    );
+    s.instructionSource = captureSources(s, options);
+  } else if (action === 'reconcile-source') {
+    assert(
+      s.status === 'active',
+      'reconcile source limitations only while active; this does not recover a frozen transfer',
+    );
+    s.instructionSource = reconcileSource(s, options);
+  } else if (action === 'observe') {
+    assert(s.status === 'active', `cannot observe as active owner while ${s.status}`);
+    observeState(s);
+  } else if (action === 'policy') {
+    assert(s.status === 'active', 'change policy only while active');
+    s.thresholds = limits(
+      options.compactions ?? s.thresholds['compaction-threshold'],
+      options.turns ?? s.thresholds['turn-threshold'],
+    );
+    observeState(s);
+  } else if (['disable', 'complete'].includes(action)) {
+    assert(s.status === 'active', 'resolve the transfer before disabling or completing the chain');
+    s.status = action === 'disable' ? 'disabled' : 'complete';
+  } else if (action === 'prepare') {
+    assert(s.status === 'active', 'a transfer already exists or the chain is inactive');
+    observeState(s);
+    s.instructionSource = captureSources(s);
+    const content = regular(path.join(root, 'continuation.md'));
+    assert(content.trim(), 'write the continuation record before preparing transfer');
+    const nonce = uuid();
+    const dir = path.join(root, 'handoffs', nonce);
+    fs.mkdirSync(dir, { recursive: true });
+    const instructions = freezeSources(s, dir);
+    fs.writeFileSync(path.join(dir, 'handoff.md'), content, { flag: 'wx', mode: 0o600 });
+    s.status = 'transferring';
+    s.transfer = {
+      nonce,
+      phase: 'prepared',
+      generation: s.generation + 1,
+      handoff: path.join(dir, 'handoff.md'),
+      handoffSha256: crypto.createHash('sha256').update(content).digest('hex'),
+      instructions,
+      successor: null,
+      confirmation: null,
+    };
+  } else if (action === 'amend-transfer') {
+    assert(
+      ['prepared', 'yielded', 'confirmed'].includes(s.transfer?.phase) && s.transfer.nonce === options.nonce,
+      'amend-transfer requires this prepared, yielded or confirmed transfer nonce',
+    );
+    amendTransferSources(s, options);
+  } else if (action === 'cancel-transfer') {
+    assert(
+      s.transfer?.nonce === options.nonce && ['prepared', 'yielded', 'cancelled'].includes(s.transfer.phase),
+      'cancel-transfer requires this prepared or yielded nonce; confirmed transfers cannot be cancelled',
+    );
+    if (s.transfer.phase === 'cancelled') {
+      verifyRecoveryRetry(s, s.transfer.cancellation, options.recordFile);
+      return s;
+    }
+    const evidence = retainRecovery(s, caller, action, options.recordFile, titles(s));
+    s.recoveries = [...(s.recoveries ?? []), evidence];
+    s.transfer.cancellation = evidence;
+    s.transfer.phase = 'cancelled'; // Invalidate accept before any return to task work.
+  } else if (action === 'resume-cancelled') {
+    assert(
+      s.transfer?.nonce === options.nonce && s.transfer.phase === 'cancelled',
+      'resume-cancelled requires the invalidated transfer nonce',
+    );
+    const evidence = retainRecovery(s, caller, action, options.recordFile, titles(s));
+    // New input that prevented the old transfer is captured before work resumes.
+    s.instructionSource = captureSources(s);
+    observeState(s);
+    s.recoveries = [...(s.recoveries ?? []), evidence];
+    s.lastCancellation = evidence;
+    s.transfer = null;
+    s.status = 'active';
+  } else if (action === 'yield') {
+    assert(
+      s.transfer?.phase === 'prepared' && s.transfer.nonce === options.nonce,
+      'yield requires the prepared transfer nonce',
+    );
+    verifyFrozenSources(s);
+    verifyCurrentSource(s);
+    s.transfer.phase = 'yielded';
+  } else if (action === 'accept') {
+    assert(
+      s.transfer?.phase === 'yielded' && s.transfer.nonce === options.nonce,
+      'accept requires a yielded transfer with the matching nonce',
+    );
+    assert(
+      !matches(s.owner, caller) && !s.retired.some((r) => matches(r, caller)),
+      'a successor must be a fresh session',
+    );
+    assert(
+      !readCounts(s.counts).sessions.some((r) => r.session === caller.session),
+      'successor session was already used in this chain',
+    );
+    assert(
+      !(s.recoveries ?? []).some(
+        (r) => ['cancel-transfer', 'resume-cancelled'].includes(r.action) && matches(r.successor ?? {}, caller),
+      ),
+      'a cancelled successor must not be reused',
+    );
+    const confirmation = path.join(path.dirname(s.transfer.handoff), 'confirmation.md');
+    const instructions = verifyFrozenSources(s);
+    const confirmationText = regular(confirmation);
+    assert(
+      confirmationText.includes(instructions.sha256),
+      `record continuity, instruction-source digest and UI verification in ${confirmation} before accepting`,
+    );
+    for (const amendment of s.transfer.amendments ?? [])
+      for (const id of [...amendment.newEntryIds, ...(amendment.newLimitationIds ?? [])]) {
         assert(
-          regular(latest).includes(acknowledged.sha256),
-          'confirmed instruction evidence is missing from the confirmation',
+          confirmationText.includes(id),
+          `record the disposition of amended entry ${id} in ${confirmation} before accepting`,
         );
       }
-      const recovery =
-        action === 'finish-transfer' ? retainRecovery(s, caller, action, options.recordFile, titles(s)) : null;
-      // All fallible log observation precedes the ownership commit. The counts
-      // file may advance first; report() still selects the committed owner.
-      observeState(s, s.transfer.successor);
-      s.lastRetirement = {
-        nonce: s.transfer.nonce,
-        generation: s.transfer.generation,
-        predecessor: s.owner,
-        successor: s.transfer.successor,
-        title: options.retiredTitle,
-        at: now(),
-      };
-      if (recovery) {
-        s.lastRetirement.recovery = recovery;
-        s.recoveries = [...(s.recoveries ?? []), recovery];
+    register(s, caller, host);
+    s.transfer.successor = caller;
+    s.transfer.confirmation = confirmation;
+    s.transfer.confirmationSha256 = crypto.createHash('sha256').update(confirmationText).digest('hex');
+    s.transfer.acknowledgedRevision = s.transfer.revision ?? 0;
+    s.transfer.confirmations = [
+      { revision: s.transfer.acknowledgedRevision, file: confirmation, sha256: s.transfer.confirmationSha256 },
+    ];
+    s.transfer.phase = 'confirmed';
+  } else if (action === 'reconfirm') {
+    const t = s.transfer;
+    assert(t?.phase === 'confirmed' && t.nonce === options.nonce, 'reconfirm requires the confirmed transfer nonce');
+    assert(matches(t.successor, caller), 'only the designated successor can reconfirm');
+    assert(
+      Number.isSafeInteger(options.revision) && options.revision === (t.revision ?? 0),
+      'reconfirm must name the current transfer revision',
+    );
+    const previous = t.acknowledgedRevision ?? 0;
+    assert(
+      Number.isSafeInteger(options.expectedAcknowledgedRevision) && options.expectedAcknowledgedRevision === previous,
+      'expected acknowledged revision must match the previous acknowledgment',
+    );
+    assert(options.revision > previous, 'current transfer revision is already acknowledged');
+    const instructions = verifyFrozenSources(s);
+    const file = path.join(path.dirname(t.handoff), 'revisions', String(options.revision), 'confirmation.md');
+    const content = regular(file);
+    assert(content.includes(instructions.sha256), 'reconfirmation must name the current instruction-source digest');
+    for (const amendment of t.amendments.filter((v) => v.revision > previous))
+      for (const id of [...amendment.newEntryIds, ...(amendment.newLimitationIds ?? [])]) {
+        assert(content.includes(id), `record the disposition of amended entry ${id} before reconfirming`);
       }
-      s.retired.push(s.owner);
-      s.owner = s.transfer.successor;
-      s.generation = s.transfer.generation;
-      s.transfer = null;
-      s.status = 'active';
-      save(s); // The sole ownership commit; the receipt below is derived evidence.
-      retirementReceipt(s);
-      return s;
-    } else throw new Error(`unknown succession action ${action}`);
-    return save(s);
-  };
-  return locked(root, apply, action === 'observe' && options.fromHook === true);
+    verifyConfirmations(t);
+    const history = t.confirmations ?? [
+      {
+        revision: previous,
+        file: t.confirmation,
+        sha256: t.confirmationSha256 ?? crypto.createHash('sha256').update(regular(t.confirmation)).digest('hex'),
+      },
+    ];
+    t.confirmations = [
+      ...history,
+      { revision: options.revision, file, sha256: crypto.createHash('sha256').update(content).digest('hex') },
+    ];
+    t.acknowledgedRevision = options.revision;
+  } else if (action === 'retire' || action === 'finish-transfer') {
+    assert(
+      s.transfer?.phase === 'confirmed' && s.transfer.nonce === options.nonce,
+      'retire requires the successor’s matching confirmation',
+    );
+    assert(
+      options.retiredTitle === titles(s).retired,
+      'verify the predecessor’s exact RETIRED title in Orca, then pass it with --retired-title',
+    );
+    assert(
+      (s.transfer.acknowledgedRevision ?? 0) === (s.transfer.revision ?? 0),
+      `the designated successor must reconfirm transfer revision ${s.transfer.revision} before ownership transfers; its acknowledgment covers revision ${s.transfer.acknowledgedRevision ?? 0}`,
+    );
+    const acknowledged = verifyFrozenSources(s);
+    verifyCurrentSource(s);
+    const latest = verifyConfirmations(s.transfer);
+    if (action === 'finish-transfer') {
+      assert(
+        regular(latest).includes(acknowledged.sha256),
+        'confirmed instruction evidence is missing from the confirmation',
+      );
+    }
+    const recovery =
+      action === 'finish-transfer' ? retainRecovery(s, caller, action, options.recordFile, titles(s)) : null;
+    // All fallible log observation precedes the ownership commit. The counts
+    // file may advance first; report() still selects the committed owner.
+    observeState(s, s.transfer.successor);
+    s.lastRetirement = {
+      nonce: s.transfer.nonce,
+      generation: s.transfer.generation,
+      predecessor: s.owner,
+      successor: s.transfer.successor,
+      title: options.retiredTitle,
+      at: now(),
+    };
+    if (recovery) {
+      s.lastRetirement.recovery = recovery;
+      s.recoveries = [...(s.recoveries ?? []), recovery];
+    }
+    s.retired.push(s.owner);
+    s.owner = s.transfer.successor;
+    s.generation = s.transfer.generation;
+    s.transfer = null;
+    s.status = 'active';
+    save(s); // The sole ownership commit; the receipt below is derived evidence.
+    retirementReceipt(s);
+    return s;
+  } else throw new Error(`unknown succession action ${action}`);
+  return save(s);
+}
+
+export function update(root, caller, action, options = {}, host = hostContext()) {
+  return withChainLock(root, () => applyUpdate(root, caller, action, options, host));
 }
 
 function matchesHookTranscript(transcript, expected) {
@@ -772,6 +820,14 @@ function matchesHookTranscript(transcript, expected) {
   const a = fs.statSync(actual, { bigint: true });
   const b = fs.statSync(expected, { bigint: true });
   return a.ino !== 0n && a.dev === b.dev && a.ino === b.ino;
+}
+
+function verifyHookTranscript(event, s) {
+  if (event.transcript)
+    assert(
+      matchesHookTranscript(event.transcript, event.ownerTranscript(s.owner.log)),
+      'hook transcript differs from the recorded session log',
+    );
 }
 
 function hookReminder(s, event, caller, skill, observe) {
@@ -788,22 +844,36 @@ function hookReminder(s, event, caller, skill, observe) {
         : 'Preserve the yield/confirmation/retirement boundary; start no task work until ownership transfers.');
   } else {
     try {
-      if (event.transcript)
-        assert(
-          matchesHookTranscript(event.transcript, event.ownerTranscript(s.owner.log)),
-          'hook transcript differs from the recorded session log',
-        );
+      verifyHookTranscript(event, s);
       const counts = observe();
       const due = counts.due;
       const unverified = counts.turns.unverified;
-      continueOnStop = due || Boolean(unverified);
+      const unobservableCompactions = !counts.compactions.observable;
+      // On Copilot, unverified turns alone would add a model step at every later
+      // stop, so its prompt reminders report them instead.
+      continueOnStop = due || (Boolean(unverified) && caller.engine !== 'copilot');
+      const copilotLimitWarning =
+        caller.engine === 'copilot' && name !== 'Stop'
+          ? unverified && unobservableCompactions
+            ? 'New turns are not being counted, so the turn limit will not trigger for the rest of this session. Some compactions are not being counted, so the compaction limit may not trigger. The user can request a handoff. '
+            : unverified
+              ? 'New turns are not being counted, so the turn limit will not trigger for the rest of this session; the user can request a handoff. '
+              : unobservableCompactions
+                ? 'Some compactions are not being counted, so the compaction limit may not trigger; the user can request a handoff. '
+                : ''
+          : '';
       const turnText = !unverified
         ? `${counts.turns.count}/${counts.turns.threshold} turns`
         : counts.turns.count > 0
           ? `${counts.turns.count}/${counts.turns.threshold} established turns (turn observation is unverified: ${unverified})`
           : `no established turn count (turn observation is unverified: ${unverified})`;
+      const compactionText = counts.compactions.observable
+        ? `${counts.compactions.count}/${counts.compactions.threshold} compactions`
+        : counts.compactions.count > 0
+          ? `${counts.compactions.count}/${counts.compactions.threshold} established compactions (other compactions not established: ${counts.compactions.unobservable})`
+          : `compactions not established (threshold ${counts.compactions.threshold}: ${counts.compactions.unobservable})`;
       message =
-        `Succession ${s.id}, observed in the session log: ${counts.compactions.count}/${counts.compactions.threshold} compactions, ${turnText}${counts.lowerBound ? ' (known lower bound)' : ''}. ` +
+        `Succession ${s.id}, observed in the session log: ${compactionText}, ${turnText}${counts.lowerBound ? ' (known lower bound)' : ''}. ` +
         `Load ${skill}; preserve ${path.join(s.root, 'continuation.md')}. ` +
         (due
           ? `Succession is due${unverified ? ' from established counts' : ''}. Start no new work batch; prepare and transfer at the next safe checkpoint.`
@@ -811,10 +881,10 @@ function hookReminder(s, event, caller, skill, observe) {
             ? 'This reminder establishes no due status and authorizes no transfer. ' +
               (name === 'Stop'
                 ? 'Report the unverified turn observation and update the continuation record after consequential decisions.'
-                : 'Run the helper observe check in this session before task work; do not add to counts from this reminder.')
+                : `${copilotLimitWarning}Run the helper observe check in this session before task work; do not add to counts from this reminder.`)
             : name === 'Stop'
               ? 'Update the continuation record after consequential decisions.'
-              : 'This hook can run before the current prompt or compaction is written to the log. Run the helper observe check in this session before task work; use that result to decide whether succession is due. Do not add to counts from this reminder.');
+              : `${copilotLimitWarning}This hook can run before the current prompt or compaction is written to the log. Run the helper observe check in this session before task work; use that result to decide whether succession is due. Do not add to counts from this reminder.`);
       if (event.persistent && due && name !== 'Stop') {
         message += ' Recheck the session log with the observe command before acting on a newly arrived event.';
       }
@@ -841,7 +911,7 @@ function observedAntigravityTurn(s, caller) {
 }
 
 function deliverAntigravityHook(root, event, caller, skill) {
-  return locked(root, () => {
+  return withChainLock(root, () => {
     const s = readChain(root);
     if (['disabled', 'complete'].includes(s.status)) return {};
     const deliveries = s.antigravityHookDelivery ?? {};
@@ -927,21 +997,52 @@ function deliverAntigravityHook(root, event, caller, skill) {
 
 // Hook adapters only observe registered sessions and return reminders. They
 // never launch/rename/close an agent or interpret task content as authority.
-export function hook(engine, input, { host = hostContext(), skill } = {}) {
-  const event = decodeHookEvent(engine, input);
+// Active session hooks can wait for `.lock`; `lockWait` injects test hooks for that wait.
+export async function hook(engine, input, { host = hostContext(), skill, eventName, lockWait } = {}) {
+  const event = decodeHookEvent(engine, input, { eventName });
   if (!event) return {};
   const s = lookup(engine, event.session, host);
   if (!s || ['disabled', 'complete'].includes(s.status)) return {};
   const caller = { engine, session: event.session };
   if (event.persistent) return deliverAntigravityHook(s.root, event, caller, skill);
-  const { continueOnStop, message } = hookReminder(
-    s,
-    event,
-    caller,
-    skill,
-    () => report(update(s.root, caller, 'observe', { fromHook: true }, host)).countsReport,
-  );
-  return event.output(message, continueOnStop);
+  const respond = (current, observe, received = event) => {
+    if (['disabled', 'complete'].includes(current.status)) return {};
+    const { continueOnStop, message } = hookReminder(current, received, caller, skill, observe);
+    return event.output(message, continueOnStop);
+  };
+  const mayWait = s.status === 'active' && (matches(s.owner, caller) || matches(s.transfer?.successor ?? {}, caller));
+  if (!mayWait) return respond(s, () => report(update(s.root, caller, 'observe', {}, host)).countsReport);
+
+  const failWith = (error) => () => {
+    throw error;
+  };
+  try {
+    verifyHookTranscript(event, s);
+  } catch (error) {
+    return respond(s, failWith(error));
+  }
+  // The chain can change while the hook waits, so the answer comes from the
+  // state read under the lock.
+  let failed;
+  try {
+    return await withHookLock(
+      s.root,
+      () => respond(readChain(s.root), () => report(applyUpdate(s.root, caller, 'observe', {}, host)).countsReport),
+      { ...lockWait, engine },
+    );
+  } catch (error) {
+    failed = error;
+  }
+  // Without the lock or a readable state, one more read shows whether the chain
+  // changed. If it did not, or cannot be read, the first error is the one to report.
+  let current = s;
+  try {
+    current = readChain(s.root);
+  } catch {
+    // Report against the last valid state.
+  }
+  // The transcript was verified before the wait; a new error there must not replace the first.
+  return respond(current, failWith(failed), { ...event, transcript: undefined });
 }
 
 export function hookConfig(engine, script, executable = process.execPath, platform = process.platform) {
@@ -952,13 +1053,25 @@ export function hookConfig(engine, script, executable = process.execPath, platfo
       !/["%!^&<>|\r\n]/.test(v),
       'Windows hook command path contains shell metacharacters; choose a safe installation path',
     );
-    if (engine === 'codex') return `'${v.replaceAll("'", "''")}'`;
+    if (engine === 'codex' || engine === 'copilot') return `'${v.replaceAll("'", "''")}'`;
     return `"${v}"`;
   };
   // Codex executes Windows hooks in PowerShell, which needs & to invoke a quoted path.
-  const invoke = platform === 'win32' && engine === 'codex' ? '& ' : '';
+  const invoke = platform === 'win32' && ['codex', 'copilot'].includes(engine) ? '& ' : '';
   const command = `${invoke}${quote(executable)} ${quote(script)} hook --engine ${engine}`;
   if (engine === 'antigravity') return antigravityHookDefinitions(command);
+  if (engine === 'copilot') {
+    const shell = platform === 'win32' ? 'powershell' : 'bash';
+    return {
+      version: 1,
+      hooks: Object.fromEntries(
+        Object.keys(COPILOT_HOOK_EVENTS).map((event) => [
+          event,
+          [{ type: 'command', [shell]: `${command} --event ${event}`, timeoutSec: COPILOT_HOOK_TIMEOUT_SEC }],
+        ]),
+      ),
+    };
+  }
   return {
     hooks: Object.fromEntries(
       ['SessionStart', 'UserPromptSubmit', 'Stop'].map((name) => [name, [{ hooks: [{ type: 'command', command }] }]]),

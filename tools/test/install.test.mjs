@@ -290,10 +290,10 @@ test('link, unlink and check name an unknown set, including a name every object 
 test('links including writing print the documented Codex setting and preserve existing configuration', () => {
   const instructionPath = path.join(packageRoot, 'docs', 'guidance', 'codex-session-instructions.txt');
   const instructions = fs.readFileSync(instructionPath, 'utf8').trim();
-  const readme = fs.readFileSync(path.join(packageRoot, 'README.md'), 'utf8');
-  const snippet = readme.match(/```toml\ndeveloper_instructions = ("[^\n]+")\n```/);
-  assert.ok(snippet, 'README includes the copyable top-level setting');
-  assert.equal(JSON.parse(snippet[1]), instructions, 'README uses the canonical instruction');
+  const guide = fs.readFileSync(path.join(packageRoot, 'docs', 'installation.md'), 'utf8');
+  const snippet = guide.match(/```toml\ndeveloper_instructions = ("[^\n]+")\n```/);
+  assert.ok(snippet, 'installation guide includes the copyable top-level setting');
+  assert.equal(JSON.parse(snippet[1]), instructions, 'installation guide uses the canonical instruction');
 
   for (const set of ['writing', 'workflow', undefined]) {
     const home = path.join(scratch, `codex setting ${set ?? 'all'}`);

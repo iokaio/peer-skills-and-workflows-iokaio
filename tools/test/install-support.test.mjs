@@ -8,6 +8,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { hookConfig } from '../lib/successor.mjs';
 import { HOOK_RECEIPT_NAME, INSTALL_ENGINES, supportHookScopes } from '../lib/install-engines.mjs';
+import { withLock } from '../lib/install-support.mjs';
 import { runInstall } from '../install.mjs';
 
 const root = fs.realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'));
@@ -291,18 +292,65 @@ test('CLI pipeline writes, checks, discovers and removes both hook settings and 
   assert.deepEqual(read(customSettingsFile), {});
 });
 
-test('installer lock refuses overlap without modifying settings or removing the other lock', () => {
+test('installer lock refuses overlap on link and unlink with recovery advice, cause, untouched files and clean retry', () => {
   const home = path.join(scratch, 'locked');
   success(run(home, 'link'));
   const file = settings(home)[0];
+  const receipt = path.join(path.dirname(file), receiptName);
   const lock = path.join(path.dirname(file), receiptName + '.lock');
-  const before = fs.readFileSync(file, 'utf8');
+  const beforeFile = fs.readFileSync(file, 'utf8');
+  const beforeReceipt = fs.readFileSync(receipt, 'utf8');
   fs.writeFileSync(lock, 'another installer');
-  const result = run(home, 'link');
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /EEXIST/);
-  assert.equal(fs.readFileSync(file, 'utf8'), before);
-  assert.equal(fs.readFileSync(lock, 'utf8'), 'another installer');
+  for (const action of ['link', 'unlink']) {
+    const result = run(home, action);
+    assert.equal(result.status, 1, action);
+    assert.ok(result.stderr.includes(lock), `${action} stderr must name lock path: ${result.stderr}`);
+    assert.match(result.stderr, /EEXIST/, action);
+    assert.match(result.stderr, /another installer may be running/i, result.stderr);
+    assert.match(result.stderr, /remove .*lock.*confirm|confirm.*none is running|only .*none is/i, result.stderr);
+    assert.match(result.stderr, /rerun|retry/i, result.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), beforeFile);
+    assert.equal(fs.readFileSync(receipt, 'utf8'), beforeReceipt);
+    assert.equal(fs.readFileSync(lock, 'utf8'), 'another installer');
+  }
+  // Direct withLock check: preserves EEXIST cause, leaves inner EEXIST and non-EEXIST open errors alone.
+  assert.throws(
+    () => withLock(lock, () => {}),
+    (error) => {
+      assert.equal(error.cause?.code, 'EEXIST');
+      assert.ok(error.message.includes(lock));
+      assert.match(error.message, /EEXIST/);
+      assert.match(error.message, /another installer may be running/i);
+      return true;
+    },
+  );
+  const missingDirLock = path.join(scratch, 'no-such-lock-dir', 'test.lock');
+  assert.throws(
+    () => withLock(missingDirLock, () => {}),
+    (error) => {
+      assert.equal(error.code, 'ENOENT');
+      assert.doesNotMatch(error.message, /another installer may be running/i);
+      return true;
+    },
+  );
+  const innerLock = path.join(scratch, 'inner-eexist.lock');
+  assert.throws(
+    () =>
+      withLock(innerLock, () => {
+        const inner = new Error('inner exists');
+        inner.code = 'EEXIST';
+        throw inner;
+      }),
+    (error) => {
+      assert.equal(error.message, 'inner exists');
+      assert.equal(error.code, 'EEXIST');
+      return true;
+    },
+  );
+  assert.equal(fs.existsSync(innerLock), false);
+  fs.unlinkSync(lock);
+  success(run(home, 'unlink'));
+  assert.equal(fs.existsSync(receipt), false);
 });
 
 test('installed command works outside the source repository and stays inert for an unregistered session', () => {
@@ -356,6 +404,13 @@ test('user hook destinations follow native platform rules and explicit config ho
       // external-ref: the fixture names a synthetic home path to test platform-specific path handling
       receiptFile: path.win32.join('C:\\Users\\Ada', '.gemini', 'config', HOOK_RECEIPT_NAME),
     },
+    {
+      engine: 'copilot',
+      // external-ref: the fixture names a synthetic home path to test platform-specific path handling
+      file: 'C:\\Users\\Ada\\.copilot\\hooks\\peer-successor.json',
+      // external-ref: the fixture names a synthetic home path to test platform-specific path handling
+      receiptFile: path.win32.join('C:\\Users\\Ada', '.copilot', HOOK_RECEIPT_NAME),
+    },
   ]);
   assert.deepEqual(
     supportHookScopes({
@@ -373,6 +428,13 @@ test('user hook destinations follow native platform rules and explicit config ho
         file: '/home/a/.gemini/config/hooks.json',
         // external-ref: the fixture names a synthetic home path to test platform-specific path handling
         receiptFile: path.posix.join('/home/a', '.gemini', 'config', HOOK_RECEIPT_NAME),
+      },
+      {
+        engine: 'copilot',
+        // external-ref: the fixture names a synthetic home path to test platform-specific path handling
+        file: '/home/a/.copilot/hooks/peer-successor.json',
+        // external-ref: the fixture names a synthetic home path to test platform-specific path handling
+        receiptFile: path.posix.join('/home/a', '.copilot', HOOK_RECEIPT_NAME),
       },
     ],
   );

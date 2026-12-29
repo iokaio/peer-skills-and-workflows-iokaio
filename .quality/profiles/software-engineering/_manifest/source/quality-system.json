@@ -5,11 +5,11 @@
   "kind": "QualitySystem",
   "mechanicsCores": [
     {
-      "authorityId": "mechanics:corrabora/software-engineering/semantic-naming",
+      "authorityId": "mechanics:corrobora/software-engineering/semantic-naming",
       "clauses": [
         {
           "affirmativeObligation": "A declaration names what its value is at the declaration's abstraction level.",
-          "clauseId": "mechanics:corrabora/software-engineering/semantic-naming#SN1",
+          "clauseId": "mechanics:corrobora/software-engineering/semantic-naming#SN1",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -28,7 +28,7 @@
         },
         {
           "affirmativeObligation": "An operation's name states its full observable effect or the answer it returns.",
-          "clauseId": "mechanics:corrabora/software-engineering/semantic-naming#SN2",
+          "clauseId": "mechanics:corrobora/software-engineering/semantic-naming#SN2",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "duration-and-detectability"
@@ -47,7 +47,7 @@
         },
         {
           "affirmativeObligation": "One established term denotes one concept, and one concept uses one term within its declared scope.",
-          "clauseId": "mechanics:corrabora/software-engineering/semantic-naming#SN3",
+          "clauseId": "mechanics:corrobora/software-engineering/semantic-naming#SN3",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability"
@@ -66,7 +66,7 @@
         },
         {
           "affirmativeObligation": "When an identifier's meaning changes, the identifier is renamed in the same change.",
-          "clauseId": "mechanics:corrabora/software-engineering/semantic-naming#SN4",
+          "clauseId": "mechanics:corrobora/software-engineering/semantic-naming#SN4",
           "consequenceDimensions": [
             "duration-and-detectability",
             "contract-or-boundary-violation"
@@ -85,7 +85,7 @@
         },
         {
           "affirmativeObligation": "Identifiers use deliberately established domain vocabulary instead of local synonyms.",
-          "clauseId": "mechanics:corrabora/software-engineering/semantic-naming#SN5",
+          "clauseId": "mechanics:corrobora/software-engineering/semantic-naming#SN5",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability"
@@ -104,7 +104,7 @@
         },
         {
           "affirmativeObligation": "A name carries enough qualifying context to remain unambiguous across the distance it travels.",
-          "clauseId": "mechanics:corrabora/software-engineering/semantic-naming#SN6",
+          "clauseId": "mechanics:corrobora/software-engineering/semantic-naming#SN6",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -123,7 +123,7 @@
         },
         {
           "affirmativeObligation": "A constant names the semantic role of its value rather than restating the value itself.",
-          "clauseId": "mechanics:corrabora/software-engineering/semantic-naming#SN7",
+          "clauseId": "mechanics:corrobora/software-engineering/semantic-naming#SN7",
           "consequenceDimensions": [
             "duration-and-detectability",
             "reversibility-and-recovery-cost"
@@ -142,7 +142,7 @@
         },
         {
           "affirmativeObligation": "Externally imposed names are preserved only at their translation boundary and are translated to the subject's established vocabulary inside it.",
-          "clauseId": "mechanics:corrabora/software-engineering/semantic-naming#SN8",
+          "clauseId": "mechanics:corrobora/software-engineering/semantic-naming#SN8",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -167,11 +167,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "mechanics:corrabora/software-engineering/serialization-contract-integrity",
+      "authorityId": "mechanics:corrobora/software-engineering/serialization-contract-integrity",
       "clauses": [
         {
           "affirmativeObligation": "Each serialized representation has one declared contract owner for its shape, spelling, and evolution.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC1",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC1",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -202,7 +202,7 @@
         },
         {
           "affirmativeObligation": "Encoding and decoding preserve the represented semantic value across every supported round trip.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC2",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC2",
           "consequenceDimensions": [
             "data-loss",
             "contract-or-boundary-violation"
@@ -233,7 +233,7 @@
         },
         {
           "affirmativeObligation": "Where encoded bytes participate in identity, signing, replay, or stable comparison, one canonical encoding exists for each semantic value.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC3",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC3",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "privacy-or-security-exposure"
@@ -254,7 +254,7 @@
         },
         {
           "affirmativeObligation": "Machine output emits one canonical spelling for each serialized value.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC4",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC4",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "duration-and-detectability"
@@ -275,7 +275,7 @@
         },
         {
           "affirmativeObligation": "Lenient or normalizing human input is confined to ingress and becomes the canonical internal value before further storage, emission, or comparison.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC5",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC5",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "duration-and-detectability"
@@ -296,7 +296,7 @@
         },
         {
           "affirmativeObligation": "A nested representation obeys the contract owner and format rules of each layer independently.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC6",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC6",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "data-loss"
@@ -317,7 +317,7 @@
         },
         {
           "affirmativeObligation": "Serialized contracts state explicit schema, version, compatibility, and evolution rules for every supported transition.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC7",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC7",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "reversibility-and-recovery-cost"
@@ -348,7 +348,7 @@
         },
         {
           "affirmativeObligation": "Decoding is unambiguous and bounded, and malformed, unsupported, or trailing input is refused without partial acceptance.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC8",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC8",
           "consequenceDimensions": [
             "privacy-or-security-exposure",
             "contract-or-boundary-violation"
@@ -369,7 +369,7 @@
         },
         {
           "affirmativeObligation": "Foreign contract names and representations remain contained at an explicit translation boundary.",
-          "clauseId": "mechanics:corrabora/software-engineering/serialization-contract-integrity#SC9",
+          "clauseId": "mechanics:corrobora/software-engineering/serialization-contract-integrity#SC9",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -396,11 +396,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "mechanics:corrabora/software-engineering/source-organization",
+      "authorityId": "mechanics:corrobora/software-engineering/source-organization",
       "clauses": [
         {
           "affirmativeObligation": "Every behavior has a predictable semantic owner and can be found from that ownership boundary.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO1",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO1",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -419,7 +419,7 @@
         },
         {
           "affirmativeObligation": "Source units are cohesive around a type or tightly bound concern without prescribing one type per file or requiring files as a language construct.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO2",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO2",
           "consequenceDimensions": [
             "affected-scope",
             "reversibility-and-recovery-cost"
@@ -438,7 +438,7 @@
         },
         {
           "affirmativeObligation": "Public surfaces expose only intentional stable entry points and keep internal organization private.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO3",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO3",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -457,7 +457,7 @@
         },
         {
           "affirmativeObligation": "Unrelated behavior is not accumulated in a generic holding pen whose name does not state a narrow semantic owner.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO4",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO4",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability"
@@ -476,7 +476,7 @@
         },
         {
           "affirmativeObligation": "Proof is located with the behavior it establishes or carries an explicit durable link to that behavior.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO5",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO5",
           "consequenceDimensions": [
             "duration-and-detectability",
             "safe-workaround-availability"
@@ -495,7 +495,7 @@
         },
         {
           "affirmativeObligation": "An organization change preserves declared public contracts unless the contract change is explicitly versioned and communicated.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO6",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO6",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "reversibility-and-recovery-cost"
@@ -514,7 +514,7 @@
         },
         {
           "affirmativeObligation": "Implementation comments add information an experienced developer cannot readily recover from clear names, types, and ordinary language idioms. Explain intent, rationale, or a non-obvious algorithm at the level needed to understand or change it. Prefer clearer names or simpler structure when they remove the need for explanation; retain necessary rationale without introducing abstractions solely to eliminate comments.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO7",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO7",
           "consequenceDimensions": [
             "duration-and-detectability"
           ],
@@ -533,7 +533,7 @@
         },
         {
           "affirmativeObligation": "Document intentional public interfaces at their declaration or through a discoverable authoritative contract. State purpose, observable behavior, and the caller obligations not evident from the signature, including relevant failure, side-effect, ownership, and concurrency semantics. Describe how to use the interface without requiring callers to read its implementation. Follow the ecosystem's documentation requirements without duplicating signature facts or internal mechanics.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO8",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO8",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -553,7 +553,7 @@
         },
         {
           "affirmativeObligation": "Record constraints needed for a correct change when types, contracts, and clear code do not express them: units, ranges, coordinate systems, invariants, aliasing, ownership, lock order, timing assumptions, and external quirks. Explain the relevant hazard or reason at unsafe operations, intentional rule suppressions, workarounds, and surprising choices. Keep local essentials beside the affected code and link to a durable specification or decision for longer rationale.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO9",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO9",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "duration-and-detectability"
@@ -573,7 +573,7 @@
         },
         {
           "affirmativeObligation": "Keep comments with the declaration or behavior they describe; place shared contracts at their common owner and reference them from dependents. When behavior or assumptions change, verify the affected comments and linked documentation, and correct or remove invalid claims in the same change. Preserve still-valid explanation without requiring a textual edit merely because nearby code changed.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO10",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO10",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "duration-and-detectability"
@@ -593,7 +593,7 @@
         },
         {
           "affirmativeObligation": "Write comments in concise, direct language. Use imperative phrasing for instructions and present-tense statements for facts; follow the ecosystem's established form for documentation summaries. Lead with the useful point and include only detail needed to use or change the code correctly. Remove filler, signature recitals, and tutorial narration of familiar language features while preserving necessary qualifications.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO11",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO11",
           "consequenceDimensions": [
             "duration-and-detectability"
           ],
@@ -612,7 +612,7 @@
         },
         {
           "affirmativeObligation": "A TODO or FIXME identifies the unresolved work, a responsible owner or durable tracking reference, and an observable condition for resolution. Keep the local consequence understandable without opening the tracker. Remove resolved notes and repair or transfer abandoned ones without losing an unresolved obligation. Identifier syntax and tracking systems follow the consumer's conventions.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO12",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO12",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -632,7 +632,7 @@
         },
         {
           "affirmativeObligation": "Keep retired implementations and authorship or change chronology in version history or durable decision records. Source comments explain the current contract, constraint, or rationale and do not archive commented-out executable code or narrate the author's edits. Preserve required legal notices, tool directives, and clearly identified examples or counterexamples that serve the current documentation.",
-          "clauseId": "mechanics:corrabora/software-engineering/source-organization#SO13",
+          "clauseId": "mechanics:corrobora/software-engineering/source-organization#SO13",
           "consequenceDimensions": [
             "duration-and-detectability"
           ],
@@ -656,11 +656,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "mechanics:corrabora/software-engineering/structural-design",
+      "authorityId": "mechanics:corrobora/software-engineering/structural-design",
       "clauses": [
         {
           "affirmativeObligation": "Each unit has one cohesive responsibility and one primary reason to change.",
-          "clauseId": "mechanics:corrabora/software-engineering/structural-design#SD1",
+          "clauseId": "mechanics:corrobora/software-engineering/structural-design#SD1",
           "consequenceDimensions": [
             "affected-scope",
             "reversibility-and-recovery-cost"
@@ -679,7 +679,7 @@
         },
         {
           "affirmativeObligation": "Expected extensions add a localized alternative without rewriting stable behavior that is outside the extension point.",
-          "clauseId": "mechanics:corrabora/software-engineering/structural-design#SD2",
+          "clauseId": "mechanics:corrobora/software-engineering/structural-design#SD2",
           "consequenceDimensions": [
             "affected-scope",
             "contract-or-boundary-violation"
@@ -698,7 +698,7 @@
         },
         {
           "affirmativeObligation": "Where a substitutable contract is declared, every replacement preserves that contract's observable behavior; no substitution mechanism is required where no such contract exists.",
-          "clauseId": "mechanics:corrabora/software-engineering/structural-design#SD3",
+          "clauseId": "mechanics:corrobora/software-engineering/structural-design#SD3",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -717,7 +717,7 @@
         },
         {
           "affirmativeObligation": "A consumer depends only on the minimal explicit contract needed for its behavior.",
-          "clauseId": "mechanics:corrabora/software-engineering/structural-design#SD4",
+          "clauseId": "mechanics:corrobora/software-engineering/structural-design#SD4",
           "consequenceDimensions": [
             "affected-scope",
             "contract-or-boundary-violation"
@@ -736,7 +736,7 @@
         },
         {
           "affirmativeObligation": "Policy depends on stable abstractions, while replaceable implementation details depend toward those abstractions.",
-          "clauseId": "mechanics:corrabora/software-engineering/structural-design#SD5",
+          "clauseId": "mechanics:corrobora/software-engineering/structural-design#SD5",
           "consequenceDimensions": [
             "affected-scope",
             "reversibility-and-recovery-cost"
@@ -755,7 +755,7 @@
         },
         {
           "affirmativeObligation": "Composition choices and effect boundaries are explicit and kept outside invariant-bearing policy.",
-          "clauseId": "mechanics:corrabora/software-engineering/structural-design#SD6",
+          "clauseId": "mechanics:corrobora/software-engineering/structural-design#SD6",
           "consequenceDimensions": [
             "affected-scope",
             "contract-or-boundary-violation"
@@ -774,7 +774,7 @@
         },
         {
           "affirmativeObligation": "Mutable state has one declared owner, and ordering or concurrency behavior is explicit wherever concurrent access exists.",
-          "clauseId": "mechanics:corrabora/software-engineering/structural-design#SD7",
+          "clauseId": "mechanics:corrobora/software-engineering/structural-design#SD7",
           "consequenceDimensions": [
             "data-loss",
             "duration-and-detectability"
@@ -793,7 +793,7 @@
         },
         {
           "affirmativeObligation": "Every intentional boundary or structural deviation records its scope, rationale, and consequence.",
-          "clauseId": "mechanics:corrabora/software-engineering/structural-design#SD8",
+          "clauseId": "mechanics:corrobora/software-engineering/structural-design#SD8",
           "consequenceDimensions": [
             "affected-scope",
             "safe-workaround-availability"
@@ -818,11 +818,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "mechanics:corrabora/software-engineering/verification-testability",
+      "authorityId": "mechanics:corrobora/software-engineering/verification-testability",
       "clauses": [
         {
           "affirmativeObligation": "Every substitutable or effectful boundary has a stable name and a controllable seam.",
-          "clauseId": "mechanics:corrabora/software-engineering/verification-testability#VT1",
+          "clauseId": "mechanics:corrobora/software-engineering/verification-testability#VT1",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -841,7 +841,7 @@
         },
         {
           "affirmativeObligation": "Where substitution is claimed, the seam is exercised by more than one meaningful independently implemented substitute; no interface is required without that claim, and a canned mock or second label over one implementation is not independent.",
-          "clauseId": "mechanics:corrabora/software-engineering/verification-testability#VT2",
+          "clauseId": "mechanics:corrobora/software-engineering/verification-testability#VT2",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "duration-and-detectability"
@@ -862,7 +862,7 @@
         },
         {
           "affirmativeObligation": "Each proof lives at the collaborator tier that owns the behavior and the real collaborators it exercises, without prescribing a repository-specific tier roster.",
-          "clauseId": "mechanics:corrabora/software-engineering/verification-testability#VT3",
+          "clauseId": "mechanics:corrobora/software-engineering/verification-testability#VT3",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -881,7 +881,7 @@
         },
         {
           "affirmativeObligation": "Failures and nondeterminism that affect a behavioral claim are inducible, observable, and controllable.",
-          "clauseId": "mechanics:corrabora/software-engineering/verification-testability#VT4",
+          "clauseId": "mechanics:corrobora/software-engineering/verification-testability#VT4",
           "consequenceDimensions": [
             "duration-and-detectability",
             "reversibility-and-recovery-cost"
@@ -900,7 +900,7 @@
         },
         {
           "affirmativeObligation": "Verification covers happy, failure, boundary, seam, and concurrency scenarios whenever each class is relevant to the claim.",
-          "clauseId": "mechanics:corrabora/software-engineering/verification-testability#VT5",
+          "clauseId": "mechanics:corrobora/software-engineering/verification-testability#VT5",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability"
@@ -919,7 +919,7 @@
         },
         {
           "affirmativeObligation": "A claim spanning substitutes has wired conformance or parity scenarios and independent implementation proof; generic scenario wiring remains distinct from a product-specific implementation's claim proof.",
-          "clauseId": "mechanics:corrabora/software-engineering/verification-testability#VT6",
+          "clauseId": "mechanics:corrobora/software-engineering/verification-testability#VT6",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -940,7 +940,7 @@
         },
         {
           "affirmativeObligation": "Every behavioral claim traces to factual verification and acceptance gates in both directions without depending on workflow phase, hook, role, or lifecycle vocabulary.",
-          "clauseId": "mechanics:corrabora/software-engineering/verification-testability#VT7",
+          "clauseId": "mechanics:corrobora/software-engineering/verification-testability#VT7",
           "consequenceDimensions": [
             "duration-and-detectability",
             "contract-or-boundary-violation"
@@ -959,7 +959,7 @@
         },
         {
           "affirmativeObligation": "An established behavioral baseline is retained unless an intentional change is named and the changed behavior is re-proven.",
-          "clauseId": "mechanics:corrabora/software-engineering/verification-testability#VT8",
+          "clauseId": "mechanics:corrobora/software-engineering/verification-testability#VT8",
           "consequenceDimensions": [
             "affected-scope",
             "reversibility-and-recovery-cost"
@@ -987,6 +987,6 @@
   "qualities": [],
   "retirements": [],
   "schemaVersion": 1,
-  "systemId": "system:corrabora/software-engineering",
+  "systemId": "system:corrobora/software-engineering",
   "systemVersion": "1.0.0"
 }

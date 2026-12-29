@@ -1,4 +1,4 @@
-# Corrabora default quality profiles
+# Corrobora default quality profiles
 
 This bundle selects [Core qualities](../core-qualities/README.md) and
 [Software engineering](../software-engineering/README.md). It owns no clauses.

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "node \"${COPILOT_PLUGIN_ROOT}/tools/successor.mjs\" hook --engine copilot --event sessionStart",
+        "powershell": "node \"$env:COPILOT_PLUGIN_ROOT/tools/successor.mjs\" hook --engine copilot --event sessionStart",
+        "timeoutSec": 30
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "bash": "node \"${COPILOT_PLUGIN_ROOT}/tools/successor.mjs\" hook --engine copilot --event userPromptSubmitted",
+        "powershell": "node \"$env:COPILOT_PLUGIN_ROOT/tools/successor.mjs\" hook --engine copilot --event userPromptSubmitted",
+        "timeoutSec": 30
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "node \"${COPILOT_PLUGIN_ROOT}/tools/successor.mjs\" hook --engine copilot --event agentStop",
+        "powershell": "node \"$env:COPILOT_PLUGIN_ROOT/tools/successor.mjs\" hook --engine copilot --event agentStop",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

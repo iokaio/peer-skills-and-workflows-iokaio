@@ -19,9 +19,7 @@
 // Exit status: 0 when not due, 3 when due, 1 on error, 2 on usage.
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { usage } from './lib/cli.mjs';
 import {
@@ -31,6 +29,8 @@ import {
   mergeObservation,
   observationFor,
   readCounts,
+  readSessionText,
+  resolveSessionLog,
   writeCounts,
 } from './lib/succession.mjs';
 
@@ -102,10 +102,15 @@ try {
       if (!values.log || !values.counts) usage(USAGE);
       const limits = thresholds();
       const before = readCounts(values.counts);
-      const observation = observationFor(engine(), values.log, fs.readFileSync(values.log, 'utf8'), before);
+      const log = resolveSessionLog(engine(), values.log, {
+        platform: process.platform,
+        env: process.env,
+        home: os.homedir(),
+      });
+      const observation = observationFor(values.engine, log, readSessionText(values.engine, log), before);
       const counts = mergeObservation(before, {
         engine: values.engine,
-        log: path.resolve(values.log),
+        log,
         observation,
         lowerBound: values['lower-bound'],
       });

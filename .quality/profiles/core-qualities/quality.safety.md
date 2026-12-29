@@ -1,6 +1,6 @@
 # Safety
 
-Authority: `quality:corrabora/core-qualities/safety`
+Authority: `quality:corrobora/core-qualities/safety`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ Hazards to people, property, and the environment are explicitly bounded, and phy
 
 **Scope declaration.** The affected boundary and possible physical consequences are declared so informational harms and physical hazards route to their appropriate obligations.
 
-- Stable identifier: `quality:corrabora/core-qualities/safety#SA1`
+- Stable identifier: `quality:corrobora/core-qualities/safety#SA1`
 - Applicability: always considered
 - Scenario prompts:
   - Identify what the subject controls or gates and the consequence of an incorrect allow, deny, delay, or stale result.
@@ -24,7 +24,7 @@ Hazards to people, property, and the environment are explicitly bounded, and phy
 
 **Activation obligation.** Before a boundary can actuate or gate a physical-consequence process, its hazards, safe failure states, operating constraints, warnings, and verification obligations are defined.
 
-- Stable identifier: `quality:corrabora/core-qualities/safety#SA2`
+- Stable identifier: `quality:corrobora/core-qualities/safety#SA2`
 - Applicability: always considered
 - Scenario prompts:
   - For each material hazard, exercise the initiating stimulus in normal, boundary, and fault environments.

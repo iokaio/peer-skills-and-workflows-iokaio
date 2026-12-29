@@ -4,7 +4,7 @@ The repository has one aggregate check suite, and every caller runs it. The
 registry in [devops/scripts/lint.mjs](../../devops/scripts/lint.mjs) is its
 only registration point, and [devops/scripts/runner.mjs](../../devops/scripts/runner.mjs)
 runs it. This adapts the
-[shared check-suite rules](https://github.com/corrabora/shared-lints/blob/main/docs/guidance/check-suites.md)
+[shared check-suite rules](https://github.com/corrobora-io/shared-lints/blob/main/docs/guidance/check-suites.md)
 to this repository's Node and Git tooling.
 
 ## Running it
@@ -99,7 +99,7 @@ rationale fails the suite. A check whose verdict depends on machine state can
 be registered with `advisory: true`, which reports its failure without
 failing the suite. None is registered here; the dependency security review
 needs the network and stays outside the suite, as its
-[README section](../../README.md#dependency-security) explains.
+[development guide](../development.md#dependency-security) explains.
 
 ## What a new check owes
 

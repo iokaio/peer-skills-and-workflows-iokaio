@@ -1,7 +1,7 @@
 // Lower-level format and release-URL primitives shared by plugin package
 // validation, deterministic archive building and release workflow gates.
 
-export const ARCHIVE_REPOSITORY = 'corrabora/peer-skills-and-workflows';
+export const ARCHIVE_REPOSITORY = 'corrobora-io/peer-skills-and-workflows';
 export const ARCHIVE_PREFIX = 'peer';
 // Full-string SemVer 2.0.0 grammar (no leading zeros on numeric core or
 // prerelease identifiers, no empty dot-separated prerelease/build segments;

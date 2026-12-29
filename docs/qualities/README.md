@@ -39,7 +39,7 @@ create another obligation by itself.
 
 ## Selection for skill work
 
-The [repository README](../../README.md#quality-for-this-repository) selects this
+The [development guide](../development.md#quality-for-this-repository) selects this
 extension alongside the profiles selected by `.quality/config.json`. Selection
 uses the existing repository-local guidance mechanism in
 [the review contract](../../workflow/REVIEW.md#sets-and-seats). A person or

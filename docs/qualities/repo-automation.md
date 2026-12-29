@@ -1,7 +1,7 @@
 # Repository automation
 
 **Status: adopted.** The
-[repository README](../../README.md#quality-for-this-repository) and
+[development guide](../development.md#quality-for-this-repository) and
 [local quality selection](README.md#repository-automation) select these
 requirements. Adoption establishes obligations; it does not establish that
 current automation complies with them.

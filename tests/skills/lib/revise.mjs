@@ -45,7 +45,7 @@ function locateRevision(spec, name, { repo, stagingDir }) {
   }
   const prefix = `tests/skills/suites/${name}`;
   const dest = path.join(stagingDir, name);
-  const manifest = materializeTree(repository, tree, dest, prefix);
+  const { manifest } = materializeTree(repository, tree, dest, prefix);
   if (Object.keys(manifest).length === 0) throw new Error(`tree ${tree} of ${repository} holds no ${prefix}`);
   return { kind: 'tree', suitesRoot: stagingDir, source: { kind: 'tree', repo: repository, treeish: spec, tree } };
 }

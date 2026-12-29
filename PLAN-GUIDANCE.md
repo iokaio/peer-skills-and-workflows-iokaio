@@ -65,7 +65,7 @@ accomplished phase.
 ## Current authority and existing surfaces
 
 Plans describe proposed changes; maintained contracts own current behavior.
-The [workflow references](README.md#workflow-references), each skill's
+The [workflow references](docs/workflows.md#workflow-references), each skill's
 instructions, the tools, [installation contract](docs/installation.md) and
 [writing guidance](docs/writing-guidance.md) retain their respective scopes.
 Update the owning contract in the same commit that changes its behavior.
@@ -215,10 +215,10 @@ and why. Name durable checks and supported recipes in the phase; keep actual
 results and retained-evidence rationale in review records. Later provisional
 phases do not need exhaustive selection matrices.
 
-Use [repository verification](README.md#verify) for offline checks,
+Use [repository verification](docs/development.md#verify) for offline checks,
 [behavioral suites](tests/skills/README.md) and
 [AW-SK-EV4](docs/qualities/skill-evidence.md#aw-sk-ev4) for materially changed
-skill behavior, and [dependency security review](README.md#dependency-security)
+skill behavior, and [dependency security review](docs/development.md#dependency-security)
 for affected dependency work. Follow each owner's applicability and required
 conditions. A platform,
 engine or installation claim needs evidence at the boundary it promises;
@@ -228,12 +228,12 @@ behavior.
 An unchanged expensive proof need not be repeated merely because a phase
 document changed. Establish that the changed scope leaves its premises intact,
 reuse valid evidence and fill actual gaps. This does not waive mandatory fresh
-checks, including the [per-commit gate](README.md#commit-gate).
+checks, including the [per-commit gate](docs/development.md#commit-gate).
 
 ### Landing and delivery facts
 
 Follow the repository's current lint, complete verification, generated-source
-and commit requirements in the [README](README.md#verify). Keep generated
+and commit requirements in the [development guide](docs/development.md#verify). Keep generated
 writing references and the plugin payload synchronized with their maintained
 sources when affected. Failures remain visible; required verification and the
 commit gate cannot be bypassed. Keep a partially staged candidate coherent and
@@ -333,7 +333,7 @@ missing required proof, unapproved constraint changes and claims beyond evidence
 An alternative implementation meeting the contract is not a plan violation.
 
 Apply [shared writing guidance](docs/writing-guidance.md) and the audience
-writing skills under the repository's [writing guidance](README.md#writing-skills).
+writing skills under the repository's [writing guidance](docs/skills.md#writing-skills).
 Use plain prose for rationale and lists or tables for parallel facts. Avoid
 duplicated authority, rationale borrowed from review discussions, vague success
 criteria, implied contract rules, speculative guarantees and untracked drift.

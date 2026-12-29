@@ -160,7 +160,7 @@ plugin or the linked workflow installation.
 
 ## Acceptance checks
 
-Run the [repository verification suite](../../../README.md#verify) on the
+Run the [repository verification suite](../../development.md#verify) on the
 staged candidate. Use the [successor scenarios](../../../tests/skills/scenarios/successor.md)
 and [AW-SK-EV4](../../qualities/skill-evidence.md#aw-sk-ev4) for materially
 changed skill behavior. Because that controlled single-role fixture exercises

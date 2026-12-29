@@ -23,6 +23,7 @@ on:
       - tools/lib/antigravity-transcript.mjs
       - tools/lib/cli.mjs
       - tools/lib/git.mjs
+      - tools/lib/json-members.mjs
       - tools/lib/lint.mjs
       - tools/lib/paths.mjs
       - tools/lib/plugin-payload.mjs

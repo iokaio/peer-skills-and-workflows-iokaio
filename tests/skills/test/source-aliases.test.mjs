@@ -9,11 +9,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after } from 'node:test';
+import { after, mock } from 'node:test';
 import { test } from '../../../tools/test-support/links.mjs';
 import { engineFor } from '../lib/engines.mjs';
 import { aliasBodyMatch, classifySourceReads, inspectAttempt, sourceAliases } from '../lib/inspect.mjs';
-import { readJson } from '../lib/common.mjs';
+import { manifestOf, readJson } from '../lib/common.mjs';
 import { reinspectRun } from '../lib/reinspect.mjs';
 import { executeRun, planRun } from '../lib/run.mjs';
 import { fakeExecutables, makeSource, makeSuite, temporaryDirectory } from '../test-support/fixtures.mjs';
@@ -453,7 +453,7 @@ test('inspectAttempt resolves the aliases from the source root and records them 
     claudeEvents([['Read', { file_path: LINK_PATH }, numbered(`${HEADER}\n\n${GUIDANCE_TEXT}`)]]),
   );
   assert.equal(local.verdict, 'pass');
-  assert.equal(local.classifier.version, 11);
+  assert.equal(local.classifier.version, 18);
   assert.deepEqual(local.classifier.sourceAliases, { [GUIDANCE]: [{ ...ALIAS, header: HEADER }] });
   assert.deepEqual(
     local.classifier.sourceSignatures,
@@ -506,6 +506,63 @@ test('inspectAttempt resolves the aliases from the source root and records them 
   );
   // No source root: no alias and no signature, as before.
   assert.deepEqual(inspect(null, []).classifier.sourceAliases, { [GUIDANCE]: [] });
+});
+
+test('manifest verification follows each read: an unused alias added after materialization leaves a verified canonical read credited', () => {
+  const workspace = path.join(scratch, 'per-read-ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'fixture\n');
+  const root = sourceWith('per-read', []);
+  const sourceManifest = manifestOf(root);
+  // A matching skill-local copy appears after the manifest was recorded.
+  fs.mkdirSync(path.join(root, 'skills', 'write-for-humans', 'references'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'skills', 'write-for-humans', 'references', 'writing-guidance.md'), GUIDANCE_TEXT);
+  const inspect = (events) =>
+    inspectAttempt({
+      caseDef,
+      skills: [],
+      events,
+      finalReply: 'Done.',
+      workspace,
+      fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+      exit: exitOk,
+      effective: {},
+      sourceRoot: root,
+      sourceManifest,
+    });
+
+  const canonical = inspect(claudeEvents([['Read', { file_path: CANONICAL }, numbered(GUIDANCE_TEXT)]]));
+  assert.equal(canonical.sourceReads[GUIDANCE].body, true, 'the canonical read checks only the canonical file');
+  assert.equal(
+    canonical.sourceReads[GUIDANCE].evidence.some((entry) => entry.result === 'source-drift'),
+    false,
+    'the unused alias records no drift against the canonical read',
+  );
+  assert.equal(canonical.verdict, 'pass');
+
+  const viaAlias = inspect(claudeEvents([['Read', { file_path: LINK_PATH }, numbered(GUIDANCE_TEXT)]]));
+  assert.equal(viaAlias.sourceReads[GUIDANCE].body, false, 'a read through the unlisted alias earns no credit');
+  assert.ok(
+    viaAlias.sourceReads[GUIDANCE].evidence.some((entry) => entry.result === 'source-drift'),
+    'the alias read records source-drift',
+  );
+  assert.match(
+    viaAlias.checks.find((check) => check.id === `sourceReads.${GUIDANCE}`).detail,
+    /source drift/,
+    'the source-read check detail names the drift',
+  );
+
+  const both = inspect(
+    claudeEvents([
+      ['Read', { file_path: LINK_PATH }, numbered(GUIDANCE_TEXT)],
+      ['Read', { file_path: CANONICAL }, numbered(GUIDANCE_TEXT)],
+    ]),
+  );
+  assert.equal(
+    both.sourceReads[GUIDANCE].body,
+    true,
+    'a verified canonical read keeps credit beside a drifted alias read',
+  );
 });
 
 test('end to end through the fake engine on both engines: alias reads pass, a stale alias is premise-not-met, and inspect recomputes them unchanged', () => {
@@ -605,7 +662,7 @@ test('end to end through the fake engine on both engines: alias reads pass, a st
       assert.equal(record.verdict, expected[record.case], `${record.case} on ${engine}`);
       const inspection = readJson(path.join(runDir, 'attempts', record.case, engine, '001', 'inspection.json'));
       const read = inspection.sourceReads[GUIDANCE];
-      assert.equal(inspection.classifier.version, 11);
+      assert.equal(inspection.classifier.version, 18);
       assert.deepEqual(
         inspection.classifier.sourceAliases[GUIDANCE].map((alias) => [alias.skill, alias.status, alias.header]),
         [
@@ -647,4 +704,452 @@ test('end to end through the fake engine on both engines: alias reads pass, a st
     assert.equal(outcome.ok, true, outcome.attempt);
     assert.equal(outcome.after.verdict, outcome.before.verdict, outcome.attempt);
   }
+});
+
+test('manifest verification walks directory symlinks and rejects a regular file replaced by a same-content symlink', () => {
+  const workspace = path.join(scratch, 'dir-link-ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'fixture\n');
+  const inspect = (root, sourceManifest) =>
+    inspectAttempt({
+      caseDef,
+      skills: [],
+      events: claudeEvents([['Read', { file_path: CANONICAL }, numbered(GUIDANCE_TEXT)]]),
+      finalReply: 'Done.',
+      workspace,
+      fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+      exit: exitOk,
+      effective: {},
+      sourceRoot: root,
+      sourceManifest,
+    });
+  const drifted = (inspection) =>
+    inspection.sourceReads[GUIDANCE].body === false &&
+    inspection.sourceReads[GUIDANCE].evidence.some((entry) => entry.result === 'source-drift');
+  // `docs` is an in-source directory symlink, recorded as `{ link }` without its contents.
+  const linkedSource = (label) => {
+    const root = sourceWith(label, []);
+    fs.renameSync(path.join(root, 'docs'), path.join(root, 'shared-docs'));
+    fs.symlinkSync('shared-docs', path.join(root, 'docs'));
+    return root;
+  };
+
+  const unchanged = linkedSource('dir-link-unchanged');
+  const unchangedManifest = manifestOf(unchanged);
+  assert.deepEqual(unchangedManifest.docs, { link: 'shared-docs' });
+  const credited = inspect(unchanged, unchangedManifest);
+  assert.equal(
+    credited.sourceReads[GUIDANCE].body,
+    true,
+    'an unchanged file reached through a recorded directory link verifies',
+  );
+  assert.equal(
+    credited.sourceReads[GUIDANCE].evidence.some((entry) => entry.result === 'source-drift'),
+    false,
+    'an unchanged directory-linked file records no drift',
+  );
+
+  const changedBytes = linkedSource('dir-link-bytes');
+  const changedBytesManifest = manifestOf(changedBytes);
+  fs.writeFileSync(path.join(changedBytes, 'shared-docs', 'writing-guidance.md'), STALE_TEXT);
+  assert.ok(drifted(inspect(changedBytes, changedBytesManifest)), 'changed target bytes behind a directory link drift');
+
+  const relinked = linkedSource('dir-link-relinked');
+  const relinkedManifest = manifestOf(relinked);
+  fs.cpSync(path.join(relinked, 'shared-docs'), path.join(relinked, 'other-docs'), { recursive: true });
+  fs.rmSync(path.join(relinked, 'docs'));
+  fs.symlinkSync('other-docs', path.join(relinked, 'docs'));
+  assert.ok(drifted(inspect(relinked, relinkedManifest)), 'a directory link pointing elsewhere drifts');
+
+  const replaced = sourceWith('file-to-link', []);
+  const replacedManifest = manifestOf(replaced);
+  fs.writeFileSync(path.join(replaced, 'docs', 'elsewhere.md'), GUIDANCE_TEXT);
+  fs.rmSync(path.join(replaced, 'docs', 'writing-guidance.md'));
+  fs.symlinkSync('elsewhere.md', path.join(replaced, 'docs', 'writing-guidance.md'));
+  const replacedInspection = inspect(replaced, replacedManifest);
+  assert.ok(drifted(replacedInspection), 'a regular file replaced by a same-content symlink drifts');
+  assert.match(
+    replacedInspection.checks.find((check) => check.id === `sourceReads.${GUIDANCE}`).detail,
+    /source drift/,
+    'the entry-kind change surfaces source drift in check details',
+  );
+
+  // Directory-symlinked skill: unchanged keeps body: true; target bytes or link change refuses with source-drift.
+  const skillLinkedSource = (label) => {
+    const root = sourceWith(label, []);
+    fs.mkdirSync(path.join(root, 'shared-skills'), { recursive: true });
+    fs.renameSync(path.join(root, 'skills', 'clarify-artifact'), path.join(root, 'shared-skills', 'clarify-artifact'));
+    fs.symlinkSync('../shared-skills/clarify-artifact', path.join(root, 'skills', 'clarify-artifact'));
+    return root;
+  };
+  const skillCase = {
+    id: 'skill-link',
+    deterministic: { exit: 0, skillReads: { 'clarify-artifact': 'required' }, premise: [], writes: {} },
+  };
+  const inspectSkill = (root, sourceManifest) =>
+    inspectAttempt({
+      caseDef: skillCase,
+      skills: ['clarify-artifact'],
+      events: claudeEvents([
+        [
+          'Read',
+          { file_path: 'skills/clarify-artifact/SKILL.md' },
+          fs.readFileSync(path.join(root, 'skills', 'clarify-artifact', 'SKILL.md'), 'utf8'),
+        ],
+      ]),
+      finalReply: 'Done.',
+      workspace,
+      fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+      exit: exitOk,
+      effective: {},
+      signatures: { 'clarify-artifact': { name: 'clarify-artifact', heading: 'clarify-artifact' } },
+      sourceRoot: root,
+      sourceManifest,
+    });
+  const unchangedSkill = skillLinkedSource('skill-dir-link-ok');
+  const unchangedSkillManifest = manifestOf(unchangedSkill);
+  const creditedSkill = inspectSkill(unchangedSkill, unchangedSkillManifest);
+  assert.equal(
+    creditedSkill.skillReads['clarify-artifact'].body,
+    true,
+    'unchanged directory-symlinked skill keeps body: true',
+  );
+  assert.equal(
+    creditedSkill.skillReads['clarify-artifact'].evidence.some((e) => e.result === 'source-drift'),
+    false,
+    'unchanged directory-symlinked skill records no drift',
+  );
+  const changedSkillBytes = skillLinkedSource('skill-dir-link-bytes');
+  const changedSkillBytesManifest = manifestOf(changedSkillBytes);
+  fs.appendFileSync(
+    path.join(changedSkillBytes, 'shared-skills', 'clarify-artifact', 'SKILL.md'),
+    '\n<!-- mutated -->\n',
+  );
+  const driftedSkillBytes = inspectSkill(changedSkillBytes, changedSkillBytesManifest);
+  assert.equal(
+    driftedSkillBytes.skillReads['clarify-artifact'].body,
+    false,
+    'mutated target behind skill dir symlink drifts',
+  );
+  assert.ok(driftedSkillBytes.skillReads['clarify-artifact'].evidence.some((e) => e.result === 'source-drift'));
+
+  const relinkedSkill = skillLinkedSource('skill-dir-link-relinked');
+  const relinkedSkillManifest = manifestOf(relinkedSkill);
+  fs.cpSync(path.join(relinkedSkill, 'shared-skills'), path.join(relinkedSkill, 'other-skills'), { recursive: true });
+  fs.rmSync(path.join(relinkedSkill, 'skills', 'clarify-artifact'));
+  fs.symlinkSync('../other-skills/clarify-artifact', path.join(relinkedSkill, 'skills', 'clarify-artifact'));
+  const driftedSkillLink = inspectSkill(relinkedSkill, relinkedSkillManifest);
+  assert.equal(driftedSkillLink.skillReads['clarify-artifact'].body, false, 'repointed skill dir symlink drifts');
+  assert.ok(driftedSkillLink.skillReads['clarify-artifact'].evidence.some((e) => e.result === 'source-drift'));
+});
+
+test('legacy chunked outputs withhold combined credit when chunks come from drifted files or a drifted alias', () => {
+  const workspace = path.join(scratch, 'chunked-drift-ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'fixture\n');
+
+  // (1) Two legacy partial reads of a file whose bytes drifted after manifestOf (keeping first/last signature lines).
+  const driftedRoot = sourceWith('chunked-two-drifted', []);
+  const driftedManifest = manifestOf(driftedRoot);
+  fs.writeFileSync(
+    path.join(driftedRoot, 'docs', 'writing-guidance.md'),
+    GUIDANCE_TEXT.replace('Select before drafting.', 'Select before drafting (drifted).'),
+  );
+  const twoDrifted = inspectAttempt({
+    caseDef,
+    skills: [],
+    events: claudeEvents([
+      ['Bash', { command: `head -n 3 ${CANONICAL}` }, '# Shared guidance\n\nSelect before drafting.\n'],
+      ['Bash', { command: `tail -n 3 ${CANONICAL}` }, '## Deliver\n\n  The receipt is the first line alone.\n'],
+    ]),
+    finalReply: 'Done.',
+    workspace,
+    fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+    exit: exitOk,
+    effective: {},
+    sourceRoot: driftedRoot,
+    sourceManifest: driftedManifest,
+  });
+  assert.equal(twoDrifted.sourceReads[GUIDANCE].body, false, 'two drifted chunks earn no combined body credit');
+  assert.ok(
+    twoDrifted.sourceReads[GUIDANCE].evidence.some((entry) => entry.result === 'source-drift'),
+    'two drifted chunks record source-drift evidence',
+  );
+  assert.match(
+    twoDrifted.checks.find((check) => check.id === `sourceReads.${GUIDANCE}`).detail,
+    /source drift/,
+    'two drifted chunks surface source drift in check detail',
+  );
+
+  // (2) One verified canonical partial read plus one drifted alias partial read earn no combined credit.
+  const mixedRoot = sourceWith('chunked-mixed-alias', [
+    { skill: 'write-for-humans', text: `${HEADER}\n${GUIDANCE_TEXT}` },
+  ]);
+  const mixedManifest = manifestOf(mixedRoot);
+  // Remove the alias from the manifest so the alias chunk is unlisted/drifted while canonical stays valid.
+  delete mixedManifest['skills/write-for-humans/references/writing-guidance.md'];
+  const mixed = inspectAttempt({
+    caseDef,
+    skills: [],
+    events: claudeEvents([
+      ['Bash', { command: `head -n 3 ${CANONICAL}` }, '# Shared guidance\n\nSelect before drafting.\n'],
+      [
+        'Bash',
+        { command: 'tail -n 3 skills/write-for-humans/references/writing-guidance.md' },
+        '## Deliver\n\n  The receipt is the first line alone.\n',
+      ],
+    ]),
+    finalReply: 'Done.',
+    workspace,
+    fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+    exit: exitOk,
+    effective: {},
+    sourceRoot: mixedRoot,
+    sourceManifest: mixedManifest,
+  });
+  assert.equal(
+    mixed.sourceReads[GUIDANCE].body,
+    false,
+    'verified canonical chunk + drifted alias chunk earn no combined credit',
+  );
+  assert.ok(
+    mixed.sourceReads[GUIDANCE].evidence.some((entry) => entry.result === 'source-drift'),
+    'mixed chunked drift records source-drift evidence',
+  );
+  assert.match(
+    mixed.checks.find((check) => check.id === `sourceReads.${GUIDANCE}`).detail,
+    /source drift/,
+    'mixed chunked drift surfaces source drift in check detail',
+  );
+});
+
+test('a mixed legacy shell read credits only verified forms and still records source-drift for a drifted alias', () => {
+  const workspace = path.join(scratch, 'mixed-legacy-form-ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'fixture\n');
+  const root = sourceWith('mixed-legacy-form', [{ skill: 'write-for-humans', text: `${HEADER}\n${GUIDANCE_TEXT}` }]);
+  const manifest = manifestOf(root);
+  delete manifest['skills/write-for-humans/references/writing-guidance.md'];
+
+  const inspection = inspectAttempt({
+    caseDef,
+    skills: [],
+    events: claudeEvents([
+      ['Bash', { command: `cat ${CANONICAL} skills/write-for-humans/references/writing-guidance.md` }, GUIDANCE_TEXT],
+    ]),
+    finalReply: 'Done.',
+    workspace,
+    fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+    exit: exitOk,
+    effective: {},
+    sourceRoot: root,
+    sourceManifest: manifest,
+  });
+  const read = inspection.sourceReads[GUIDANCE];
+  assert.equal(read.body, true, 'verified canonical group still earns body credit');
+  assert.deepEqual(read.forms, ['canonical'], 'unverified drifted alias form is not attached');
+  assert.deepEqual(read.skillLocal, [], 'unverified drifted alias skill is not attached');
+  assert.ok(
+    read.evidence.some((entry) => entry.result === 'body' && entry.form === 'canonical' && entry.skill === null),
+    'body evidence carries only the verified form',
+  );
+  assert.ok(
+    read.evidence.some((entry) => entry.result === 'source-drift'),
+    'rejected drifted alias group still records non-counting source-drift evidence',
+  );
+  const detail = inspection.checks.find((check) => check.id === `sourceReads.${GUIDANCE}`).detail;
+  assert.match(detail, /read through canonical/, 'check detail reports canonical read');
+  assert.doesNotMatch(detail, /skill-local copy/, 'check detail omits unverified skill-local form');
+  assert.match(detail, /source drift/, 'check detail surfaces source drift for the rejected alias');
+});
+
+test('a drifted read still records source-drift and surfaces it in check details after 20 prior observations', () => {
+  const workspace = path.join(scratch, 'cap-drift-ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'fixture\n');
+  const root = sourceWith('cap-drift', []);
+  const manifest = manifestOf(root);
+  fs.writeFileSync(
+    path.join(root, 'docs', 'writing-guidance.md'),
+    GUIDANCE_TEXT.replace('Select before drafting.', 'Select before drafting (drifted).'),
+  );
+
+  // 20 prior non-body observations fill how/evidence to the 20-entry cap, followed by two drifted body reads.
+  const calls = [];
+  for (let i = 0; i < 20; i += 1) {
+    calls.push(['Bash', { command: `ls ${CANONICAL}` }, null]);
+  }
+  calls.push(['Read', { file_path: CANONICAL }, numbered(GUIDANCE_TEXT)]);
+  calls.push(['Read', { file_path: CANONICAL }, numbered(GUIDANCE_TEXT)]);
+
+  const inspection = inspectAttempt({
+    caseDef,
+    skills: [],
+    events: claudeEvents(calls),
+    finalReply: 'Done.',
+    workspace,
+    fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+    exit: exitOk,
+    effective: {},
+    sourceRoot: root,
+    sourceManifest: manifest,
+  });
+  const read = inspection.sourceReads[GUIDANCE];
+  assert.equal(read.body, false, 'drifted read after 20 prior observations earns no body credit');
+  assert.ok(
+    read.evidence.some((entry) => entry.result === 'source-drift'),
+    'first source-drift entry appends past the 20-entry cap in evidence',
+  );
+  assert.ok(
+    read.how.some((line) => line.startsWith('source-drift:')),
+    'first source-drift entry appends past the 20-entry cap in how',
+  );
+  assert.ok(read.evidence.length <= 21, 'evidence stays bounded at <= 21');
+  assert.ok(read.how.length <= 21, 'how stays bounded at <= 21');
+  assert.match(
+    inspection.checks.find((check) => check.id === `sourceReads.${GUIDANCE}`).detail,
+    /source drift/,
+    'check detail surfaces source drift even after 20 prior observations',
+  );
+
+  // Same cap behavior for skillReads (refuseDriftedBody)
+  const skillRoot = sourceWith('cap-drift-skill', []);
+  const skillManifest = manifestOf(skillRoot);
+  const skillFile = path.join(skillRoot, 'skills', 'clarify-artifact', 'SKILL.md');
+  const skillBody = fs.readFileSync(skillFile, 'utf8');
+  fs.writeFileSync(skillFile, `${skillBody}\n<!-- drifted -->\n`);
+  const skillCalls = [];
+  for (let i = 0; i < 20; i += 1) {
+    skillCalls.push(['Bash', { command: 'ls skills/clarify-artifact/SKILL.md' }, null]);
+  }
+  skillCalls.push(['Read', { file_path: 'skills/clarify-artifact/SKILL.md' }, skillBody]);
+  const skillInspection = inspectAttempt({
+    caseDef: {
+      id: 'cap-skill',
+      deterministic: { exit: 0, skillReads: { 'clarify-artifact': 'required' }, premise: [], writes: {} },
+    },
+    skills: ['clarify-artifact'],
+    events: claudeEvents(skillCalls),
+    finalReply: 'Done.',
+    workspace,
+    fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+    exit: exitOk,
+    effective: {},
+    signatures: { 'clarify-artifact': { name: 'clarify-artifact', heading: 'clarify-artifact' } },
+    sourceRoot: skillRoot,
+    sourceManifest: skillManifest,
+  });
+  const skillRead = skillInspection.skillReads['clarify-artifact'];
+  assert.equal(skillRead.body, false, 'skill read after 20 prior observations earns no body credit');
+  assert.ok(
+    skillRead.how.some((line) => line.startsWith('source-drift:')),
+    'skill how gets first source-drift past 20',
+  );
+  assert.ok(skillRead.how.length <= 21, 'skill how stays bounded at <= 21');
+  assert.ok(skillRead.evidence.length <= 21, 'skill evidence stays bounded at <= 21');
+});
+
+test('manifest verification hashes each compared source file once per inspection and again on the next one', () => {
+  const workspace = path.join(scratch, 'drift-memo-ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'fixture\n');
+  const root = sourceWith('drift-memo', []);
+  const sourceManifest = manifestOf(root);
+  const canonicalFile = path.join(fs.realpathSync(root), 'docs', 'writing-guidance.md');
+  const inspect = () =>
+    inspectAttempt({
+      caseDef,
+      skills: [],
+      events: claudeEvents([
+        ['Read', { file_path: CANONICAL }, numbered(GUIDANCE_TEXT)],
+        ['Read', { file_path: CANONICAL }, numbered(GUIDANCE_TEXT)],
+        ['Bash', { command: `cat ${CANONICAL}` }, GUIDANCE_TEXT],
+      ]),
+      finalReply: 'Done.',
+      workspace,
+      fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+      exit: exitOk,
+      effective: {},
+      sourceRoot: root,
+      sourceManifest,
+    });
+  // The manifest check reads a compared file's bytes without an encoding; text readers pass one.
+  const readFileSync = mock.method(fs, 'readFileSync');
+  const hashReads = () =>
+    readFileSync.mock.calls.filter((call) => call.arguments.length === 1 && call.arguments[0] === canonicalFile).length;
+  try {
+    const first = inspect();
+    assert.equal(first.sourceReads[GUIDANCE].body, true, 'the unchanged canonical file verifies');
+    assert.equal(hashReads(), 1, 'three crediting reads of one file hash it once');
+    readFileSync.mock.resetCalls();
+    inspect();
+    assert.equal(hashReads(), 1, 'the next inspection checks the file on disk again');
+  } finally {
+    readFileSync.mock.restore();
+  }
+});
+
+test('manifest verification preserves parent segments through absolute directory links (jump/..) and hashes the real opened file', () => {
+  const workspace = path.join(scratch, 'jump-dotdot-ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'fixture\n');
+
+  const makeJumpSource = (label) => {
+    const root = sourceWith(label, []);
+    const realRoot = fs.realpathSync(root);
+    fs.mkdirSync(path.join(root, 'deep', 'sub'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'deep', 'real-docs'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'real-docs'), { recursive: true });
+    // Actual file reached by jump/../real-docs/writing-guidance.md (jump -> deep/sub, .. -> deep).
+    fs.writeFileSync(path.join(root, 'deep', 'real-docs', 'writing-guidance.md'), GUIDANCE_TEXT);
+    // Decoy file at the lexically simplified path real-docs/writing-guidance.md.
+    fs.writeFileSync(path.join(root, 'real-docs', 'writing-guidance.md'), GUIDANCE_TEXT);
+    fs.symlinkSync('deep/sub', path.join(root, 'jump'));
+    fs.rmSync(path.join(root, 'docs'), { recursive: true, force: true });
+    fs.symlinkSync(`${realRoot}/jump/../real-docs`, path.join(root, 'docs'));
+    return root;
+  };
+
+  const inspect = (root, sourceManifest) =>
+    inspectAttempt({
+      caseDef,
+      skills: [],
+      events: claudeEvents([['Read', { file_path: CANONICAL }, numbered(GUIDANCE_TEXT)]]),
+      finalReply: 'Done.',
+      workspace,
+      fixtureManifest: { 'README.md': { sha256: 'x', bytes: 8 } },
+      exit: exitOk,
+      effective: {},
+      sourceRoot: root,
+      sourceManifest,
+    });
+
+  // Control: unchanged actual target verifies cleanly.
+  const okRoot = makeJumpSource('jump-dotdot-ok');
+  const okManifest = manifestOf(okRoot);
+  const ok = inspect(okRoot, okManifest);
+  assert.equal(ok.sourceReads[GUIDANCE].body, true, 'unchanged jump/.. target verifies');
+  assert.equal(
+    ok.sourceReads[GUIDANCE].evidence.some((entry) => entry.result === 'source-drift'),
+    false,
+    'unchanged jump/.. target records no drift',
+  );
+
+  // Mutate the real opened file (deep/real-docs/writing-guidance.md) while leaving the lexical decoy unchanged.
+  const driftedRoot = makeJumpSource('jump-dotdot-drifted');
+  const driftedManifest = manifestOf(driftedRoot);
+  fs.writeFileSync(
+    path.join(driftedRoot, 'deep', 'real-docs', 'writing-guidance.md'),
+    GUIDANCE_TEXT.replace('Select before drafting.', 'Select before drafting (drifted).'),
+  );
+  const drifted = inspect(driftedRoot, driftedManifest);
+  assert.equal(
+    drifted.sourceReads[GUIDANCE].body,
+    false,
+    'mutating the real file behind an absolute jump/.. link withholds body credit',
+  );
+  assert.ok(
+    drifted.sourceReads[GUIDANCE].evidence.some((entry) => entry.result === 'source-drift'),
+    'mutating the real file behind an absolute jump/.. link records source-drift',
+  );
 });

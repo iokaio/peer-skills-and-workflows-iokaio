@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { checkReferences, PACKAGE_SKILLS, referencesIn } from './install.mjs';
+import { hasCanonicalNumbers, repeatedMember } from './json-members.mjs';
 import { isWithin } from './paths.mjs';
 import { parseArchiveReleaseUrl, SEMVER, SHA256_HEX } from './plugin-archive-format.mjs';
 import {
@@ -13,8 +14,18 @@ import {
   ANTIGRAVITY_PLUGIN_HOOKS_FILE,
   PAYLOAD_DIRECTORY,
 } from './plugin-payload.mjs';
+import { COPILOT_HOOK_EVENTS, COPILOT_HOOK_TIMEOUT_SEC } from './successor-hook-events.mjs';
 
 const EVENTS = ['SessionStart', 'Stop', 'UserPromptSubmit'];
+const COPILOT_EVENTS = Object.keys(COPILOT_HOOK_EVENTS);
+/** Copilot CLI's catalog at the checkout root and its manifest inside the payload. */
+const COPILOT_CATALOG = '.github/plugin/marketplace.json';
+const COPILOT_MANIFEST = '.github/plugin/plugin.json';
+/** Copilot's explicit hook declaration: Peer's three-event Copilot successor hooks. */
+const COPILOT_HOOKS = './hooks/copilot.json';
+/** Portable plugin directory Copilot reads before `.github/plugin/`. */
+const COPILOT_SHADOW_DIRECTORY = '.plugin';
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const requireCondition = (value, message) => {
   if (!value) throw new Error(message);
 };
@@ -26,6 +37,11 @@ function fields(value, required, label) {
     isDeepStrictEqual(Object.keys(value).sort(), [...required].sort()),
     `${label} must contain exactly: ${required.join(', ')}`,
   );
+}
+
+/** Dotted member path with array indexes, such as `plugins[0].source`. */
+function memberPath(steps) {
+  return steps.map((step, index) => (typeof step === 'number' ? `[${step}]` : `${index ? '.' : ''}${step}`)).join('');
 }
 
 function absent(file) {
@@ -118,7 +134,29 @@ export function checkPluginPackage({ sourceRoot, out }) {
       requireCondition(kind === 'directory' ? stat.isDirectory() : stat.isFile(), `${relative} must be a ${kind}`);
       return real;
     };
-    const read = (relative) => JSON.parse(fs.readFileSync(component(relative), 'utf8'));
+    const read = (relative) => {
+      // Decode strictly so a malformed byte is refused rather than replaced;
+      // a byte order mark stays in the text and JSON.parse refuses it.
+      let text;
+      try {
+        text = strictUtf8.decode(fs.readFileSync(component(relative)));
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        throw new Error(`${relative}: invalid UTF-8`, { cause: error });
+      }
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw new Error(`${relative}: invalid JSON: ${error.message}`, { cause: error });
+      }
+      requireCondition(hasCanonicalNumbers(text), `${relative}: noncanonical numeric literal`);
+      // JSON.parse keeps only the last of repeated members; refuse the ambiguity.
+      const repeated = repeatedMember(text);
+      requireCondition(repeated === null, `${relative}: duplicate member ${memberPath(repeated?.path ?? [])}`);
+      return data;
+    };
     const claudePath = '.claude-plugin/archive-reference.json';
     const claude = read(claudePath);
     fields(claude, ['name', 'owner', 'plugins'], claudePath);
@@ -187,6 +225,29 @@ export function checkPluginPackage({ sourceRoot, out }) {
       `${codexPath}: invalid native installation/authentication policy`,
     );
     requireCondition(codex.plugins[0].category === 'Productivity', `${codexPath}: category must be Productivity`);
+
+    // Copilot follows the marketplace checkout: an unversioned relative source.
+    const copilotPath = COPILOT_CATALOG;
+    const copilot = read(copilotPath);
+    fields(copilot, ['name', 'owner', 'plugins'], copilotPath);
+    fields(copilot.owner, ['name'], `${copilotPath}: owner`);
+    requireCondition(
+      typeof copilot.owner.name === 'string' && copilot.owner.name.trim() !== '',
+      `${copilotPath}: owner.name is required`,
+    );
+    requireCondition(copilot.name === 'peer', `${copilotPath}: marketplace name must be peer`);
+    requireCondition(
+      Array.isArray(copilot.plugins) && copilot.plugins.length === 1,
+      `${copilotPath}: declare exactly one plugin`,
+    );
+    fields(copilot.plugins[0], ['name', 'source'], `${copilotPath}: plugin`);
+    requireCondition(copilot.plugins[0].name === 'peer', `${copilotPath}: plugin name must be peer`);
+    requireCondition(copilot.plugins[0].source === source, `${copilotPath}: plugin source must be ${source}`);
+    // Copilot prefers a portable `.plugin/` catalog, which would shadow this one.
+    requireCondition(
+      absent(path.join(root, COPILOT_SHADOW_DIRECTORY, 'marketplace.json')),
+      `${COPILOT_SHADOW_DIRECTORY}/marketplace.json must be absent; it would take precedence over ${copilotPath}`,
+    );
     // The remaining components belong to the selected payload.
     root = component(PAYLOAD_DIRECTORY, 'directory');
     scope = PAYLOAD_DIRECTORY;
@@ -198,6 +259,46 @@ export function checkPluginPackage({ sourceRoot, out }) {
       requireCondition(
         absent(path.join(root, file)),
         `${file} must be absent; use explicit engine manifests and hooks`,
+      );
+    }
+    // Copilot reads `.plugin/plugin.json` before its own manifest, and the
+    // catalog belongs only at the checkout root.
+    requireCondition(
+      absent(path.join(root, COPILOT_SHADOW_DIRECTORY)),
+      `${COPILOT_SHADOW_DIRECTORY}/ must be absent; it would take precedence over ${COPILOT_MANIFEST}`,
+    );
+    requireCondition(
+      absent(path.join(root, COPILOT_CATALOG)),
+      `${COPILOT_CATALOG} belongs at the checkout root, not in the payload`,
+    );
+    const copilotManifest = read(COPILOT_MANIFEST);
+    fields(copilotManifest, ['name', 'description', 'hooks'], COPILOT_MANIFEST);
+    requireCondition(copilotManifest.name === 'peer', `${COPILOT_MANIFEST}: name must be peer`);
+    requireCondition(
+      typeof copilotManifest.description === 'string' && copilotManifest.description.trim() !== '',
+      `${COPILOT_MANIFEST}: description is required`,
+    );
+    // The explicit hook declaration replaces Copilot's default discovery of
+    // the root hooks.json (which belongs to Antigravity) with Peer's Copilot
+    // successor hooks.
+    component(copilotManifest.hooks);
+    requireCondition(copilotManifest.hooks === COPILOT_HOOKS, `${COPILOT_MANIFEST}: hooks must be ${COPILOT_HOOKS}`);
+    const copilotHooks = read(COPILOT_HOOKS);
+    fields(copilotHooks, ['version', 'hooks'], COPILOT_HOOKS);
+    requireCondition(copilotHooks.version === 1, `${COPILOT_HOOKS}: version must be 1`);
+    fields(copilotHooks.hooks, COPILOT_EVENTS, `${COPILOT_HOOKS}: hooks`);
+    for (const event of COPILOT_EVENTS) {
+      const expected = [
+        {
+          type: 'command',
+          bash: `node "\${COPILOT_PLUGIN_ROOT}/tools/successor.mjs" hook --engine copilot --event ${event}`,
+          powershell: `node "$env:COPILOT_PLUGIN_ROOT/tools/successor.mjs" hook --engine copilot --event ${event}`,
+          timeoutSec: COPILOT_HOOK_TIMEOUT_SEC,
+        },
+      ];
+      requireCondition(
+        isDeepStrictEqual(copilotHooks.hooks[event], expected),
+        `${COPILOT_HOOKS}: ${event} must run exactly one quoted copilot successor command through COPILOT_PLUGIN_ROOT`,
       );
     }
     const agyManifestPath = '.antigravity-plugin/plugin.json';

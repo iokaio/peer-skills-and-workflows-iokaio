@@ -1,6 +1,6 @@
 # Flexibility
 
-Authority: `quality:corrabora/core-qualities/flexibility`
+Authority: `quality:corrobora/core-qualities/flexibility`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ The subject adapts to environments, load, deployment shapes, and substitutable c
 
 **Adaptability.** Behavior that legitimately varies by environment varies through explicit configuration with stated defaults rather than environment-specific branches in core behavior.
 
-- Stable identifier: `quality:corrabora/core-qualities/flexibility#FX1`
+- Stable identifier: `quality:corrobora/core-qualities/flexibility#FX1`
 - Applicability: always considered
 - Scenario prompts:
   - Vary the supported environment matrix through configuration while holding required behavior constant.
@@ -24,7 +24,7 @@ The subject adapts to environments, load, deployment shapes, and substitutable c
 
 **Scalability and elasticity.** The scaling model states how instances, state, writers, tenants, data, and traffic grow, and following that model increases capacity without redesign.
 
-- Stable identifier: `quality:corrabora/core-qualities/flexibility#FX2`
+- Stable identifier: `quality:corrobora/core-qualities/flexibility#FX2`
 - Applicability: always considered
 - Scenario prompts:
   - Apply a growth stimulus, the stated scaling action, and the relevant state-placement constraints.
@@ -36,7 +36,7 @@ The subject adapts to environments, load, deployment shapes, and substitutable c
 
 **Deployability and installability.** Every supported deployment shape installs and initializes through repeatable supplied steps from a clean environment.
 
-- Stable identifier: `quality:corrabora/core-qualities/flexibility#FX3`
+- Stable identifier: `quality:corrobora/core-qualities/flexibility#FX3`
 - Applicability: always considered
 - Scenario prompts:
   - Install each supported shape from a clean environment using only supplied artifacts and descriptions.
@@ -48,7 +48,7 @@ The subject adapts to environments, load, deployment shapes, and substitutable c
 
 **Replaceability.** Components declared substitutable preserve a complete shared contract, pass common conformance obligations, and are not bypassed by consumers reaching concrete implementations.
 
-- Stable identifier: `quality:corrabora/core-qualities/flexibility#FX4`
+- Stable identifier: `quality:corrobora/core-qualities/flexibility#FX4`
 - Applicability: always considered
 - Scenario prompts:
   - Run the same contract and conformance corpus against every claimed implementation.

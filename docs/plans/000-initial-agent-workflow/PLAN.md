@@ -51,7 +51,7 @@ Orca and does not restate runtime commands.
   downloads it, and target repositories and skill directories need no copy. One
   shared reader turns skill frontmatter and configuration into bounded plain
   data, refusing what YAML 1.2 and the package's YAML 1.1 schema read
-  differently ([README](../../../README.md#verify)); it claims no complete YAML
+  differently ([development guide](../../development.md#verify)); it claims no complete YAML
   conformance.
 - Skills resolve shared references from the canonical source (following the
   installed link), never from the target checkout or the shell's directory.
@@ -111,7 +111,7 @@ committed separately.
 
 - Planning owner: this file.
 - Quality selection: the installed quality profiles in `.quality/`, selecting
-  Corrabora Defaults 1.0.0, which inherits Core Qualities 1.0.0 and Software
+  Corrobora Defaults 1.0.0, which inherits Core Qualities 1.0.0 and Software
   Engineering 1.0.0. The coordinator partitions their governing clauses into
   the four review sets for each run, as `workflow/REVIEW.md` describes; no
   local guidance is added to any set.

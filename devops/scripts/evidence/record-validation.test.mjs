@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import { captureEvidence } from './capture.mjs';
@@ -149,12 +150,47 @@ const faults = [
   ],
 ];
 
+/**
+ * Capture `registry` with every check and version probe answered here instead of
+ * by a child process. These tests judge records, so whether a tool can start or
+ * answer in time must not decide them. Git's work on the repository runs for
+ * real. `answered` lists what was answered, in order.
+ */
+function captureWithSuppliedResults(t, { registry, ...options }) {
+  const childProcess = createRequire(import.meta.url)('node:child_process');
+  const real = childProcess.spawnSync;
+  const answered = [];
+  const spawn = t.mock.method(childProcess, 'spawnSync', (command, ...rest) => {
+    // Windows starts npm through a shell, as one command line without arguments.
+    const line = Array.isArray(rest[0]) ? [command, ...rest[0]].join(' ') : command;
+    const check = registry.find((entry) => line === [entry.command, ...entry.args].join(' '));
+    if (check) {
+      answered.push(check.name);
+      const [, stdout] = rest[1].stdio;
+      fs.writeSync(stdout, `${check.name}\n`);
+      return { status: 0, signal: null };
+    }
+    if (line === 'npm --version' || line === 'git --version') {
+      answered.push(line);
+      return { status: 0, signal: null, stdout: `${line} answer\n`, stderr: '' };
+    }
+    return real(command, ...rest);
+  });
+  syncBuiltinESMExports();
+  try {
+    return { ...captureEvidence({ registry, ...options }), answered };
+  } finally {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
 test('record validation rejects malformed and contradictory proof claims with stable diagnostics', async (t) => {
   const fixture = repository(t);
   fixture.write('tracked.txt', 'committed\n');
   fixture.git(['add', '-A']);
   fixture.git(['commit', '-q', '-m', 'initial']);
-  const { directory, record } = captureEvidence({
+  const { directory, record, answered } = captureWithSuppliedResults(t, {
     root: fixture.root,
     registry: ['first', 'second'].map((name) => ({
       name,
@@ -166,7 +202,26 @@ test('record validation rejects malformed and contradictory proof claims with st
     env: fixture.env,
   });
   const expected = { head: record.head, tree: record.indexTree };
-  assert.equal(validateEvidence(directory, expected).ok, true, 'fixture starts as valid proof');
+  assert.deepEqual(
+    answered,
+    ['first', 'second', 'npm --version', 'git --version'],
+    'each supplied result was used once',
+  );
+  // Compared before validation, so an unusable fixture is reported with its cause.
+  assert.deepEqual(
+    record.outcomes.map(({ name, outcome, status, signal, error = null }) => ({
+      name,
+      outcome,
+      status,
+      signal,
+      error,
+    })),
+    ['first', 'second'].map((name) => ({ name, outcome: 'passed', status: 0, signal: null, error: null })),
+  );
+  assert.equal(record.treeStable, true, JSON.stringify(record.after));
+  assert.equal(record.result, 'pass');
+  const initial = validateEvidence(directory, expected);
+  assert.equal(initial.ok, true, `fixture starts as valid proof: ${JSON.stringify(initial.findings)}`);
   for (const [name, code, change, message] of faults) {
     await t.test(name, () => {
       const copy = path.join(fixture.outer, name);

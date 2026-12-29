@@ -139,6 +139,11 @@ function selected(sets, dependencies = true) {
   });
 }
 
+/** Unique skill names for the selected sets, optionally including dependencies, in selection order. */
+export function selectedSkills(sets, dependencies = true) {
+  return [...new Set(selected(sets, dependencies).map(({ skill }) => skill))];
+}
+
 /** Directory symlink on POSIX; junction on Windows, which needs no special privilege. */
 function linkType(platform) {
   return platform === 'win32' ? 'junction' : 'dir';
@@ -345,6 +350,32 @@ export function removeLink(dest, platform, ops = fs) {
   } catch (error) {
     if (platform === 'win32' && (error.code === 'EPERM' || error.code === 'EISDIR')) ops.rmdirSync(dest);
     else throw error;
+  }
+}
+
+// Inspects a skill scope directory and walks up through its ancestors,
+// following symlinks. Returns null when the nearest existing path is a
+// directory; otherwise a blocker for the scope path or ancestor: { path } when
+// it is not a directory, { path, brokenLink } when it is a broken symbolic link
+// (with the original error code), or { path, code } when it cannot be inspected.
+export function scopeDirectoryBlocker(dir) {
+  let current = path.resolve(dir);
+  for (;;) {
+    try {
+      return fs.statSync(current).isDirectory() ? null : { path: current };
+    } catch (error) {
+      if (!absent(error)) return { path: current, code: error.code };
+      try {
+        if (fs.lstatSync(current).isSymbolicLink()) return { path: current, brokenLink: error.code };
+      } catch (lstatError) {
+        if (!absent(lstatError)) {
+          return { path: current, code: lstatError.code };
+        }
+      }
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return null;
+    current = parent;
   }
 }
 

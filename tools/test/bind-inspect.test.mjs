@@ -98,6 +98,42 @@ test('discovery finds GEMINI.md and Antigravity workspace customization roots un
   assert.ok(!('.gemini/ignored.json' in byPath), 'ignored files stay excluded');
 });
 
+test('discovery classifies Copilot instruction and customization paths under instructions while keeping unmatched .github paths under verification', () => {
+  const dir = repository('copilot-guidance', {
+    '.github/copilot-instructions.md': '# Copilot instructions\n',
+    '.github/instructions/code.instructions.md': '# Scoped instructions\n',
+    '.github/instructions/nested/testing.instructions.md': '# Nested scoped instructions\n',
+    '.github/copilot/settings.json': '{}\n',
+    '.github/skills/local/SKILL.md': '# Local Copilot skill\n',
+    '.github/agents/reviewer.agent.md': '# Local Copilot agent\n',
+    '.github/hooks/hooks.json': '{}\n',
+    '.github/workflows/AGENTS.md': '# Nested AGENTS inside workflows\n',
+    '.github/workflows/ci.yml': 'name: ci\n',
+    '.github/CODEOWNERS': '* @owner\n',
+    '.gitignore': '.github/copilot/settings.local.json\n',
+  });
+  write(dir, { '.github/copilot/settings.local.json': '{}\n' });
+  const { candidates: found, complete, errors } = discoverCandidates(dir);
+  assert.equal(complete, true);
+  assert.deepEqual(errors, []);
+  const byPath = Object.fromEntries(found.map((c) => [c.path, c.category]));
+  for (const expected of [
+    '.github/copilot-instructions.md',
+    '.github/instructions/code.instructions.md',
+    '.github/instructions/nested/testing.instructions.md',
+    '.github/copilot/settings.json',
+    '.github/skills/local/SKILL.md',
+    '.github/agents/reviewer.agent.md',
+    '.github/hooks/hooks.json',
+    '.github/workflows/AGENTS.md',
+  ]) {
+    assert.equal(byPath[expected], 'instructions', `expected ${expected} under instructions`);
+  }
+  assert.equal(byPath['.github/workflows/ci.yml'], 'verification', 'workflow YAML stays verification');
+  assert.equal(byPath['.github/CODEOWNERS'], 'verification', 'unmatched .github file stays verification');
+  assert.ok(!('.github/copilot/settings.local.json' in byPath), 'ignored Copilot file stays excluded');
+});
+
 test('a repository without commits and a fresh clone are inspected without local state', () => {
   const empty = repository('empty');
   const facts = checkoutFacts(empty);

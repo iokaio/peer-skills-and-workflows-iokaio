@@ -1,6 +1,6 @@
 # Source Organization
 
-Authority: `mechanics:corrabora/software-engineering/source-organization`
+Authority: `mechanics:corrobora/software-engineering/source-organization`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Predictable semantic ownership.** Every behavior has a predictable semantic owner and can be found from that ownership boundary.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO1`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO1`
 - Applicability: always considered
 - Scenario prompts:
   - Ask an unfamiliar maintainer to locate one behavior from its semantic role.
@@ -24,7 +24,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Cohesive source units.** Source units are cohesive around a type or tightly bound concern without prescribing one type per file or requiring files as a language construct.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO2`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO2`
 - Applicability: always considered
 - Scenario prompts:
   - Change one concern and observe whether unrelated source units remain untouched.
@@ -36,7 +36,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Intentional public surfaces.** Public surfaces expose only intentional stable entry points and keep internal organization private.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO3`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO3`
 - Applicability: always considered
 - Scenario prompts:
   - Reorganize an internal source unit while a consumer continues through the declared public surface.
@@ -48,7 +48,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **No unrelated holding pens.** Unrelated behavior is not accumulated in a generic holding pen whose name does not state a narrow semantic owner.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO4`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO4`
 - Applicability: always considered
 - Scenario prompts:
   - Locate a newly added behavior and verify its container name predicts its ownership.
@@ -60,7 +60,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Proof travels with behavior.** Proof is located with the behavior it establishes or carries an explicit durable link to that behavior.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO5`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO5`
 - Applicability: always considered
 - Scenario prompts:
   - Change a behavior and locate every proof that must move or be updated with it.
@@ -72,7 +72,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Organization preserves contracts.** An organization change preserves declared public contracts unless the contract change is explicitly versioned and communicated.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO6`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO6`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise an existing consumer against the reorganized source through the unchanged public surface.
@@ -84,7 +84,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Informative implementation comments.** Implementation comments add information an experienced developer cannot readily recover from clear names, types, and ordinary language idioms. Explain intent, rationale, or a non-obvious algorithm at the level needed to understand or change it. Prefer clearer names or simpler structure when they remove the need for explanation; retain necessary rationale without introducing abstractions solely to eliminate comments.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO7`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO7`
 - Applicability: always considered
 - Scenario prompts:
   - Read a commented block as a developer fluent in the language but unfamiliar with the local decision.
@@ -97,7 +97,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Discoverable interface contracts.** Document intentional public interfaces at their declaration or through a discoverable authoritative contract. State purpose, observable behavior, and the caller obligations not evident from the signature, including relevant failure, side-effect, ownership, and concurrency semantics. Describe how to use the interface without requiring callers to read its implementation. Follow the ecosystem's documentation requirements without duplicating signature facts or internal mechanics.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO8`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO8`
 - Applicability: always considered
 - Scenario prompts:
   - Use an interface from its declaration and documentation without inspecting its implementation.
@@ -110,7 +110,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Explicit non-obvious constraints.** Record constraints needed for a correct change when types, contracts, and clear code do not express them: units, ranges, coordinate systems, invariants, aliasing, ownership, lock order, timing assumptions, and external quirks. Explain the relevant hazard or reason at unsafe operations, intentional rule suppressions, workarounds, and surprising choices. Keep local essentials beside the affected code and link to a durable specification or decision for longer rationale.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO9`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO9`
 - Applicability: always considered
 - Scenario prompts:
   - Attempt the apparently simpler implementation or vary an unstated unit, lifetime, ordering, or external assumption.
@@ -123,7 +123,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Comments remain true at their owner.** Keep comments with the declaration or behavior they describe; place shared contracts at their common owner and reference them from dependents. When behavior or assumptions change, verify the affected comments and linked documentation, and correct or remove invalid claims in the same change. Preserve still-valid explanation without requiring a textual edit merely because nearby code changed.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO10`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO10`
 - Applicability: always considered
 - Scenario prompts:
   - Change or move a behavior and inspect the explanatory claims that cover it, including claims outside the edited lines.
@@ -136,7 +136,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Concise direct prose.** Write comments in concise, direct language. Use imperative phrasing for instructions and present-tense statements for facts; follow the ecosystem's established form for documentation summaries. Lead with the useful point and include only detail needed to use or change the code correctly. Remove filler, signature recitals, and tutorial narration of familiar language features while preserving necessary qualifications.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO11`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO11`
 - Applicability: always considered
 - Scenario prompts:
   - Shorten an explanation while retaining every fact needed for a correct use or change.
@@ -149,7 +149,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Actionable deferred work.** A TODO or FIXME identifies the unresolved work, a responsible owner or durable tracking reference, and an observable condition for resolution. Keep the local consequence understandable without opening the tracker. Remove resolved notes and repair or transfer abandoned ones without losing an unresolved obligation. Identifier syntax and tracking systems follow the consumer's conventions.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO12`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO12`
 - Applicability: always considered
 - Scenario prompts:
   - Revisit a deferred-work note after its original author is unavailable or its removal condition becomes true.
@@ -162,7 +162,7 @@ Portable source-organization obligations for predictable ownership, cohesive uni
 
 **Current source commentary.** Keep retired implementations and authorship or change chronology in version history or durable decision records. Source comments explain the current contract, constraint, or rationale and do not archive commented-out executable code or narrate the author's edits. Preserve required legal notices, tool directives, and clearly identified examples or counterexamples that serve the current documentation.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/source-organization#SO13`
+- Stable identifier: `mechanics:corrobora/software-engineering/source-organization#SO13`
 - Applicability: always considered
 - Scenario prompts:
   - Read a changed source unit without knowing when, by whom, or in which editing session it was written.

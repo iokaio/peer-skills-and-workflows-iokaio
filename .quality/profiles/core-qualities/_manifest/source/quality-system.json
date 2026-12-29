@@ -18,7 +18,7 @@
           "compatibility": "FrozenV1",
           "evidenceGuidance": "Analyze the complete affected target and record a scoped assertion for this fact.",
           "expectedConsumers": [
-            "quality:corrabora/core-qualities/reliability#RL1"
+            "quality:corrobora/core-qualities/reliability#RL1"
           ],
           "factId": "fact:portable/concurrency-control-change",
           "meaning": "Whether the affected subject introduces or changes concurrency, ordering, retry, or conflict-control behavior.",
@@ -49,7 +49,7 @@
           "compatibility": "FrozenV1",
           "evidenceGuidance": "Analyze the complete affected target and record a scoped assertion for this fact.",
           "expectedConsumers": [
-            "quality:corrabora/core-qualities/maintainability#MA5"
+            "quality:corrobora/core-qualities/maintainability#MA5"
           ],
           "factId": "fact:portable/implementation-language-declared",
           "meaning": "Whether an implementation language is explicitly declared for the affected subject.",
@@ -80,8 +80,8 @@
           "compatibility": "FrozenV1",
           "evidenceGuidance": "Analyze the complete affected target and record a scoped assertion for this fact.",
           "expectedConsumers": [
-            "quality:corrabora/core-qualities/data-quality#DQ6",
-            "quality:corrabora/core-qualities/reliability#RL4"
+            "quality:corrobora/core-qualities/data-quality#DQ6",
+            "quality:corrobora/core-qualities/reliability#RL4"
           ],
           "factId": "fact:portable/persisted-state-change",
           "meaning": "Whether the affected subject creates, changes, migrates, restores, retains, or removes persisted state.",
@@ -112,7 +112,7 @@
           "compatibility": "FrozenV1",
           "evidenceGuidance": "Analyze the complete affected target and record a scoped assertion for this fact.",
           "expectedConsumers": [
-            "quality:corrabora/core-qualities/compatibility#CO3"
+            "quality:corrobora/core-qualities/compatibility#CO3"
           ],
           "factId": "fact:portable/selected-format",
           "meaning": "Whether a concrete interchange or storage format is selected for the affected subject.",
@@ -143,7 +143,7 @@
           "compatibility": "FrozenV1",
           "evidenceGuidance": "Analyze the complete affected target and record a scoped assertion for this fact.",
           "expectedConsumers": [
-            "quality:corrabora/core-qualities/security#SE1"
+            "quality:corrobora/core-qualities/security#SE1"
           ],
           "factId": "fact:portable/sensitive-data-handling",
           "meaning": "Whether the affected subject reads, writes, derives, transmits, or discloses sensitive information.",
@@ -174,7 +174,7 @@
           "compatibility": "FrozenV1",
           "evidenceGuidance": "Analyze the complete affected target and record a scoped assertion for this fact.",
           "expectedConsumers": [
-            "quality:corrabora/core-qualities/compatibility#CO2"
+            "quality:corrobora/core-qualities/compatibility#CO2"
           ],
           "factId": "fact:portable/serialized-boundary-change",
           "meaning": "Whether the affected subject introduces or changes a serialized exchange boundary.",
@@ -205,7 +205,7 @@
           "compatibility": "FrozenV1",
           "evidenceGuidance": "Analyze the complete affected target and record a scoped assertion for this fact.",
           "expectedConsumers": [
-            "quality:corrabora/core-qualities/security#SE2"
+            "quality:corrobora/core-qualities/security#SE2"
           ],
           "factId": "fact:portable/trust-boundary-crossing",
           "meaning": "Whether information or authority crosses a boundary at which claims require validation before reliance.",
@@ -233,11 +233,11 @@
   "mechanicsCores": [],
   "qualities": [
     {
-      "authorityId": "quality:corrabora/core-qualities/compatibility",
+      "authorityId": "quality:corrobora/core-qualities/compatibility",
       "clauses": [
         {
           "affirmativeObligation": "The subject shares infrastructure without exclusive assumptions or unbounded interference with neighboring workloads.",
-          "clauseId": "quality:corrabora/core-qualities/compatibility#CO1",
+          "clauseId": "quality:corrobora/core-qualities/compatibility#CO1",
           "consequenceDimensions": [
             "affected-scope",
             "contract-or-boundary-violation"
@@ -256,7 +256,7 @@
         },
         {
           "affirmativeObligation": "Every exchange surface has a specified, versioned contract sufficient for an independent implementation, and observed bytes and behavior conform to it.",
-          "clauseId": "quality:corrabora/core-qualities/compatibility#CO2",
+          "clauseId": "quality:corrobora/core-qualities/compatibility#CO2",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -277,7 +277,7 @@
         },
         {
           "affirmativeObligation": "Supported adjacent protocol and schema versions interoperate across the stated upgrade window, with an explicit policy for unknown valid fields and version-breaking changes.",
-          "clauseId": "quality:corrabora/core-qualities/compatibility#CO3",
+          "clauseId": "quality:corrobora/core-qualities/compatibility#CO3",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "safe-workaround-availability"
@@ -304,11 +304,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/data-quality",
+      "authorityId": "quality:corrobora/core-qualities/data-quality",
       "clauses": [
         {
           "affirmativeObligation": "Recorded values agree with their comparison authority at the required precision, with units, zones, and rounding policy explicit.",
-          "clauseId": "quality:corrabora/core-qualities/data-quality#DQ1",
+          "clauseId": "quality:corrobora/core-qualities/data-quality#DQ1",
           "consequenceDimensions": [
             "data-loss",
             "contract-or-boundary-violation"
@@ -327,7 +327,7 @@
         },
         {
           "affirmativeObligation": "Records are whole, required references resolve, and cross-record invariants hold at every observable boundary including concurrency, retry, and partial failure.",
-          "clauseId": "quality:corrabora/core-qualities/data-quality#DQ2",
+          "clauseId": "quality:corrobora/core-qualities/data-quality#DQ2",
           "consequenceDimensions": [
             "data-loss",
             "affected-scope"
@@ -346,7 +346,7 @@
         },
         {
           "affirmativeObligation": "Consumers can determine value age, each derived or cached value has a stated staleness bound, and behavior after the bound is explicit.",
-          "clauseId": "quality:corrabora/core-qualities/data-quality#DQ3",
+          "clauseId": "quality:corrobora/core-qualities/data-quality#DQ3",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -365,7 +365,7 @@
         },
         {
           "affirmativeObligation": "Every assertion identifies its recording source, authority, and sufficient permitted provenance to judge trustworthiness without treating mere presence as proof.",
-          "clauseId": "quality:corrabora/core-qualities/data-quality#DQ4",
+          "clauseId": "quality:corrobora/core-qualities/data-quality#DQ4",
           "consequenceDimensions": [
             "privacy-or-security-exposure",
             "contract-or-boundary-violation"
@@ -384,7 +384,7 @@
         },
         {
           "affirmativeObligation": "Derived information can be traced to its inputs, logic version, and computation time so affected outputs can be enumerated and recomputation explained.",
-          "clauseId": "quality:corrabora/core-qualities/data-quality#DQ5",
+          "clauseId": "quality:corrobora/core-qualities/data-quality#DQ5",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability"
@@ -403,7 +403,7 @@
         },
         {
           "affirmativeObligation": "Information survives named faults and migrations for exactly its stated retention, and end-of-retention removal includes derived copies, indexes, and caches.",
-          "clauseId": "quality:corrabora/core-qualities/data-quality#DQ6",
+          "clauseId": "quality:corrobora/core-qualities/data-quality#DQ6",
           "consequenceDimensions": [
             "data-loss",
             "reversibility-and-recovery-cost"
@@ -430,11 +430,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/flexibility",
+      "authorityId": "quality:corrobora/core-qualities/flexibility",
       "clauses": [
         {
           "affirmativeObligation": "Behavior that legitimately varies by environment varies through explicit configuration with stated defaults rather than environment-specific branches in core behavior.",
-          "clauseId": "quality:corrabora/core-qualities/flexibility#FX1",
+          "clauseId": "quality:corrobora/core-qualities/flexibility#FX1",
           "consequenceDimensions": [
             "affected-scope",
             "contract-or-boundary-violation"
@@ -453,7 +453,7 @@
         },
         {
           "affirmativeObligation": "The scaling model states how instances, state, writers, tenants, data, and traffic grow, and following that model increases capacity without redesign.",
-          "clauseId": "quality:corrabora/core-qualities/flexibility#FX2",
+          "clauseId": "quality:corrobora/core-qualities/flexibility#FX2",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability"
@@ -472,7 +472,7 @@
         },
         {
           "affirmativeObligation": "Every supported deployment shape installs and initializes through repeatable supplied steps from a clean environment.",
-          "clauseId": "quality:corrabora/core-qualities/flexibility#FX3",
+          "clauseId": "quality:corrobora/core-qualities/flexibility#FX3",
           "consequenceDimensions": [
             "safe-workaround-availability",
             "reversibility-and-recovery-cost"
@@ -491,7 +491,7 @@
         },
         {
           "affirmativeObligation": "Components declared substitutable preserve a complete shared contract, pass common conformance obligations, and are not bypassed by consumers reaching concrete implementations.",
-          "clauseId": "quality:corrabora/core-qualities/flexibility#FX4",
+          "clauseId": "quality:corrobora/core-qualities/flexibility#FX4",
           "consequenceDimensions": [
             "contract-or-boundary-violation",
             "affected-scope"
@@ -516,11 +516,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/functionality",
+      "authorityId": "quality:corrobora/core-qualities/functionality",
       "clauses": [
         {
           "affirmativeObligation": "Every behavior promised by the governing need or contract is delivered, including every admitted branch, parameter, case, and documented surface.",
-          "clauseId": "quality:corrabora/core-qualities/functionality#FN1",
+          "clauseId": "quality:corrobora/core-qualities/functionality#FN1",
           "consequenceDimensions": [
             "affected-scope",
             "contract-or-boundary-violation"
@@ -539,7 +539,7 @@
         },
         {
           "affirmativeObligation": "For every admitted input, including boundary, empty, maximal, reordered, concurrent, and error inputs where relevant, behavior produces the specified observable result.",
-          "clauseId": "quality:corrabora/core-qualities/functionality#FN2",
+          "clauseId": "quality:corrobora/core-qualities/functionality#FN2",
           "consequenceDimensions": [
             "affected-scope",
             "reversibility-and-recovery-cost"
@@ -558,7 +558,7 @@
         },
         {
           "affirmativeObligation": "The delivered functions fit the actual need without missing steps that force workarounds or speculative surface without a named need.",
-          "clauseId": "quality:corrabora/core-qualities/functionality#FN3",
+          "clauseId": "quality:corrobora/core-qualities/functionality#FN3",
           "consequenceDimensions": [
             "affected-scope",
             "safe-workaround-availability"
@@ -583,11 +583,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/maintainability",
+      "authorityId": "quality:corrobora/core-qualities/maintainability",
       "clauses": [
         {
           "affirmativeObligation": "A change to one concern remains within a bounded cohesive set of owners, and unrelated concerns do not interact through hidden mutable state or ambiguous ownership.",
-          "clauseId": "quality:corrabora/core-qualities/maintainability#MA1",
+          "clauseId": "quality:corrobora/core-qualities/maintainability#MA1",
           "consequenceDimensions": [
             "affected-scope",
             "reversibility-and-recovery-cost"
@@ -606,7 +606,7 @@
         },
         {
           "affirmativeObligation": "Existing behavior is composed from one owner instead of reimplemented, and equivalent implementations preserve one shared observable contract.",
-          "clauseId": "quality:corrabora/core-qualities/maintainability#MA2",
+          "clauseId": "quality:corrobora/core-qualities/maintainability#MA2",
           "consequenceDimensions": [
             "affected-scope",
             "contract-or-boundary-violation"
@@ -625,7 +625,7 @@
         },
         {
           "affirmativeObligation": "A maintainer can determine what occurred and why from structured telemetry, preserved error causes, and inspectable decision state.",
-          "clauseId": "quality:corrabora/core-qualities/maintainability#MA3",
+          "clauseId": "quality:corrobora/core-qualities/maintainability#MA3",
           "consequenceDimensions": [
             "duration-and-detectability",
             "reversibility-and-recovery-cost"
@@ -644,7 +644,7 @@
         },
         {
           "affirmativeObligation": "Likely changes have a local extension point, and complexity remains proportionate, without central case rewrites, speculative indirection, or avoidable cleverness.",
-          "clauseId": "quality:corrabora/core-qualities/maintainability#MA4",
+          "clauseId": "quality:corrobora/core-qualities/maintainability#MA4",
           "consequenceDimensions": [
             "affected-scope",
             "reversibility-and-recovery-cost"
@@ -663,7 +663,7 @@
         },
         {
           "affirmativeObligation": "Behavior is provable at the tier where it lives because dependencies have controllable seams, failures can be induced, and nondeterminism can be supplied explicitly.",
-          "clauseId": "quality:corrabora/core-qualities/maintainability#MA5",
+          "clauseId": "quality:corrobora/core-qualities/maintainability#MA5",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability"
@@ -690,11 +690,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/manageability",
+      "authorityId": "quality:corrobora/core-qualities/manageability",
       "clauses": [
         {
           "affirmativeObligation": "Lifecycle transitions are deliberate and lossless: accepted work is completed or handed off, load controls are invokable, and runtime-tunable settings take effect as declared.",
-          "clauseId": "quality:corrabora/core-qualities/manageability#MG1",
+          "clauseId": "quality:corrobora/core-qualities/manageability#MG1",
           "consequenceDimensions": [
             "data-loss",
             "reversibility-and-recovery-cost"
@@ -713,7 +713,7 @@
         },
         {
           "affirmativeObligation": "Recurring administrative acts are supported, attributable operations with defined retry and recovery behavior rather than direct data surgery.",
-          "clauseId": "quality:corrabora/core-qualities/manageability#MG2",
+          "clauseId": "quality:corrobora/core-qualities/manageability#MG2",
           "consequenceDimensions": [
             "privacy-or-security-exposure",
             "reversibility-and-recovery-cost"
@@ -732,7 +732,7 @@
         },
         {
           "affirmativeObligation": "Version upgrades and data migrations have a rehearsed forward path compatible with the supported topology and an explicit rollback or roll-forward posture.",
-          "clauseId": "quality:corrabora/core-qualities/manageability#MG3",
+          "clauseId": "quality:corrobora/core-qualities/manageability#MG3",
           "consequenceDimensions": [
             "data-loss",
             "contract-or-boundary-violation"
@@ -751,7 +751,7 @@
         },
         {
           "affirmativeObligation": "A deployment exposes consumer-relevant health and saturation, and every condition requiring human action names that action and its urgency.",
-          "clauseId": "quality:corrabora/core-qualities/manageability#MG4",
+          "clauseId": "quality:corrobora/core-qualities/manageability#MG4",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -770,7 +770,7 @@
         },
         {
           "affirmativeObligation": "A responder can collect safe diagnostics, follow an available recovery path, and escalate anticipated failures without access to implementation internals or unauthorized material.",
-          "clauseId": "quality:corrabora/core-qualities/manageability#MG5",
+          "clauseId": "quality:corrobora/core-qualities/manageability#MG5",
           "consequenceDimensions": [
             "safe-workaround-availability",
             "privacy-or-security-exposure"
@@ -795,11 +795,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/performance",
+      "authorityId": "quality:corrobora/core-qualities/performance",
       "clauses": [
         {
           "affirmativeObligation": "Quality-significant operations have stated latency budgets at meaningful percentiles and meet those budgets under the stated load and payload conditions.",
-          "clauseId": "quality:corrabora/core-qualities/performance#PE1",
+          "clauseId": "quality:corrobora/core-qualities/performance#PE1",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -818,7 +818,7 @@
         },
         {
           "affirmativeObligation": "The subject sustains stated request, event, and batch rates, and deadline-bearing work completes within its stated window.",
-          "clauseId": "quality:corrabora/core-qualities/performance#PE2",
+          "clauseId": "quality:corrobora/core-qualities/performance#PE2",
           "consequenceDimensions": [
             "duration-and-detectability",
             "affected-scope"
@@ -837,7 +837,7 @@
         },
         {
           "affirmativeObligation": "Memory, processor, storage, and connection use remain bounded and proportionate to the unit of work, with no leak or unrelated-state scaling across an operation boundary.",
-          "clauseId": "quality:corrabora/core-qualities/performance#PE3",
+          "clauseId": "quality:corrobora/core-qualities/performance#PE3",
           "consequenceDimensions": [
             "affected-scope",
             "reversibility-and-recovery-cost"
@@ -856,7 +856,7 @@
         },
         {
           "affirmativeObligation": "Operating limits exist for bounded resources and behavior at and beyond each limit is an explicit rejection, shedding, or backpressure decision.",
-          "clauseId": "quality:corrabora/core-qualities/performance#PE4",
+          "clauseId": "quality:corrobora/core-qualities/performance#PE4",
           "consequenceDimensions": [
             "affected-scope",
             "safe-workaround-availability"
@@ -881,11 +881,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/reliability",
+      "authorityId": "quality:corrobora/core-qualities/reliability",
       "clauses": [
         {
           "affirmativeObligation": "Repeated, concurrent, reordered, and retried inputs produce outcomes within an explicit accepted set, including any permitted nondeterminism.",
-          "clauseId": "quality:corrabora/core-qualities/reliability#RL1",
+          "clauseId": "quality:corrobora/core-qualities/reliability#RL1",
           "consequenceDimensions": [
             "reversibility-and-recovery-cost",
             "data-loss"
@@ -906,7 +906,7 @@
         },
         {
           "affirmativeObligation": "The subject serves within a stated failure model that names tolerated faults, service-limiting faults, and restart posture.",
-          "clauseId": "quality:corrabora/core-qualities/reliability#RL2",
+          "clauseId": "quality:corrobora/core-qualities/reliability#RL2",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability"
@@ -925,7 +925,7 @@
         },
         {
           "affirmativeObligation": "When a dependency fails or misbehaves, the subject exhibits a designed bounded response such as shedding, queuing, retry, disclosed staleness, or loud refusal.",
-          "clauseId": "quality:corrabora/core-qualities/reliability#RL3",
+          "clauseId": "quality:corrobora/core-qualities/reliability#RL3",
           "consequenceDimensions": [
             "affected-scope",
             "duration-and-detectability",
@@ -945,7 +945,7 @@
         },
         {
           "affirmativeObligation": "After interruption at any admitted point, the subject returns to a recognized correct state and completes, compensates, or reports in-flight work without silent partial effect.",
-          "clauseId": "quality:corrabora/core-qualities/reliability#RL4",
+          "clauseId": "quality:corrobora/core-qualities/reliability#RL4",
           "consequenceDimensions": [
             "reversibility-and-recovery-cost",
             "data-loss"
@@ -972,11 +972,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/safety",
+      "authorityId": "quality:corrobora/core-qualities/safety",
       "clauses": [
         {
           "affirmativeObligation": "The affected boundary and possible physical consequences are declared so informational harms and physical hazards route to their appropriate obligations.",
-          "clauseId": "quality:corrabora/core-qualities/safety#SA1",
+          "clauseId": "quality:corrobora/core-qualities/safety#SA1",
           "consequenceDimensions": [
             "physical-harm",
             "affected-scope"
@@ -995,7 +995,7 @@
         },
         {
           "affirmativeObligation": "Before a boundary can actuate or gate a physical-consequence process, its hazards, safe failure states, operating constraints, warnings, and verification obligations are defined.",
-          "clauseId": "quality:corrabora/core-qualities/safety#SA2",
+          "clauseId": "quality:corrobora/core-qualities/safety#SA2",
           "consequenceDimensions": [
             "physical-harm",
             "reversibility-and-recovery-cost"
@@ -1020,11 +1020,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/security",
+      "authorityId": "quality:corrobora/core-qualities/security",
       "clauses": [
         {
           "affirmativeObligation": "Information is readable only by authorized principals and does not leak through responses, timing, caches, diagnostics, or auxiliary surfaces.",
-          "clauseId": "quality:corrabora/core-qualities/security#SE1",
+          "clauseId": "quality:corrobora/core-qualities/security#SE1",
           "consequenceDimensions": [
             "privacy-or-security-exposure",
             "affected-scope"
@@ -1045,7 +1045,7 @@
         },
         {
           "affirmativeObligation": "State changes only through authorized, validated paths, with external input validated before reliance and tampering detectable where the trust model requires it.",
-          "clauseId": "quality:corrabora/core-qualities/security#SE2",
+          "clauseId": "quality:corrobora/core-qualities/security#SE2",
           "consequenceDimensions": [
             "privacy-or-security-exposure",
             "contract-or-boundary-violation"
@@ -1066,7 +1066,7 @@
         },
         {
           "affirmativeObligation": "Every consequential action is attributable to a specific principal with enough structured evidence to reconstruct who acted, what occurred, when, and under which authority.",
-          "clauseId": "quality:corrabora/core-qualities/security#SE3",
+          "clauseId": "quality:corrobora/core-qualities/security#SE3",
           "consequenceDimensions": [
             "privacy-or-security-exposure",
             "duration-and-detectability"
@@ -1085,7 +1085,7 @@
         },
         {
           "affirmativeObligation": "Identities are verified at the point of reliance, and dispute-relevant actions retain durable proof binding the actor to the act.",
-          "clauseId": "quality:corrabora/core-qualities/security#SE4",
+          "clauseId": "quality:corrobora/core-qualities/security#SE4",
           "consequenceDimensions": [
             "privacy-or-security-exposure",
             "contract-or-boundary-violation"
@@ -1104,7 +1104,7 @@
         },
         {
           "affirmativeObligation": "External input is distrusted by default, work before verification is bounded, abuse opportunities are rate-limited where needed, and exposed attack surface is deliberately minimal.",
-          "clauseId": "quality:corrabora/core-qualities/security#SE5",
+          "clauseId": "quality:corrobora/core-qualities/security#SE5",
           "consequenceDimensions": [
             "privacy-or-security-exposure",
             "affected-scope",
@@ -1130,11 +1130,11 @@
       "version": "1.0.0"
     },
     {
-      "authorityId": "quality:corrabora/core-qualities/usability",
+      "authorityId": "quality:corrobora/core-qualities/usability",
       "clauses": [
         {
           "affirmativeObligation": "A person can determine what the subject offers and whether it fits their need from its visible description and interaction surfaces.",
-          "clauseId": "quality:corrabora/core-qualities/usability#US1",
+          "clauseId": "quality:corrobora/core-qualities/usability#US1",
           "consequenceDimensions": [
             "affected-scope",
             "safe-workaround-availability"
@@ -1153,7 +1153,7 @@
         },
         {
           "affirmativeObligation": "The path from no prior knowledge to first success is short, documented, complete, and honest about prerequisites.",
-          "clauseId": "quality:corrabora/core-qualities/usability#US2",
+          "clauseId": "quality:corrobora/core-qualities/usability#US2",
           "consequenceDimensions": [
             "affected-scope",
             "safe-workaround-availability"
@@ -1172,7 +1172,7 @@
         },
         {
           "affirmativeObligation": "Routine tasks require proportionate effort, use consistent vocabulary, and begin from defaults that do not surprise in a harmful direction.",
-          "clauseId": "quality:corrabora/core-qualities/usability#US3",
+          "clauseId": "quality:corrobora/core-qualities/usability#US3",
           "consequenceDimensions": [
             "reversibility-and-recovery-cost",
             "safe-workaround-availability"
@@ -1191,7 +1191,7 @@
         },
         {
           "affirmativeObligation": "Irreversible effects are difficult to trigger accidentally, errors name corrective action, and partial failures state the resulting condition.",
-          "clauseId": "quality:corrabora/core-qualities/usability#US4",
+          "clauseId": "quality:corrobora/core-qualities/usability#US4",
           "consequenceDimensions": [
             "reversibility-and-recovery-cost",
             "safe-workaround-availability"
@@ -1210,7 +1210,7 @@
         },
         {
           "affirmativeObligation": "Responses explain current state and requirements with actionable detail, and descriptive surfaces match the behavior that is available.",
-          "clauseId": "quality:corrabora/core-qualities/usability#US5",
+          "clauseId": "quality:corrobora/core-qualities/usability#US5",
           "consequenceDimensions": [
             "duration-and-detectability",
             "safe-workaround-availability"
@@ -1229,7 +1229,7 @@
         },
         {
           "affirmativeObligation": "Interaction surfaces remain meaningful without color or interactivity and provide machine-readable forms where text scraping would otherwise be required.",
-          "clauseId": "quality:corrabora/core-qualities/usability#US6",
+          "clauseId": "quality:corrobora/core-qualities/usability#US6",
           "consequenceDimensions": [
             "affected-scope",
             "safe-workaround-availability"
@@ -1256,6 +1256,6 @@
   ],
   "retirements": [],
   "schemaVersion": 1,
-  "systemId": "system:corrabora/core-qualities",
+  "systemId": "system:corrobora/core-qualities",
   "systemVersion": "1.0.0"
 }

@@ -1,6 +1,6 @@
 # Manageability
 
-Authority: `quality:corrabora/core-qualities/manageability`
+Authority: `quality:corrobora/core-qualities/manageability`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ A deployed subject can be controlled, administered, upgraded, observed, and supp
 
 **Operational control.** Lifecycle transitions are deliberate and lossless: accepted work is completed or handed off, load controls are invokable, and runtime-tunable settings take effect as declared.
 
-- Stable identifier: `quality:corrabora/core-qualities/manageability#MG1`
+- Stable identifier: `quality:corrobora/core-qualities/manageability#MG1`
 - Applicability: always considered
 - Scenario prompts:
   - Initiate drain, shutdown, shedding, backpressure, and runtime adjustment under representative in-flight load.
@@ -24,7 +24,7 @@ A deployed subject can be controlled, administered, upgraded, observed, and supp
 
 **Administration.** Recurring administrative acts are supported, attributable operations with defined retry and recovery behavior rather than direct data surgery.
 
-- Stable identifier: `quality:corrabora/core-qualities/manageability#MG2`
+- Stable identifier: `quality:corrobora/core-qualities/manageability#MG2`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise recurring onboarding, offboarding, limit, credential, and key-lifecycle journeys where applicable.
@@ -36,7 +36,7 @@ A deployed subject can be controlled, administered, upgraded, observed, and supp
 
 **Upgrade and migration.** Version upgrades and data migrations have a rehearsed forward path compatible with the supported topology and an explicit rollback or roll-forward posture.
 
-- Stable identifier: `quality:corrabora/core-qualities/manageability#MG3`
+- Stable identifier: `quality:corrobora/core-qualities/manageability#MG3`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise every supported source-to-target version path in the relevant topology.
@@ -48,7 +48,7 @@ A deployed subject can be controlled, administered, upgraded, observed, and supp
 
 **Monitoring and alerting.** A deployment exposes consumer-relevant health and saturation, and every condition requiring human action names that action and its urgency.
 
-- Stable identifier: `quality:corrabora/core-qualities/manageability#MG4`
+- Stable identifier: `quality:corrobora/core-qualities/manageability#MG4`
 - Applicability: always considered
 - Scenario prompts:
   - Introduce consumer-visible failures and saturation before the failure boundary is crossed.
@@ -60,7 +60,7 @@ A deployed subject can be controlled, administered, upgraded, observed, and supp
 
 **Supportability.** A responder can collect safe diagnostics, follow an available recovery path, and escalate anticipated failures without access to implementation internals or unauthorized material.
 
-- Stable identifier: `quality:corrabora/core-qualities/manageability#MG5`
+- Stable identifier: `quality:corrobora/core-qualities/manageability#MG5`
 - Applicability: always considered
 - Scenario prompts:
   - Rehearse an anticipated failure with a responder unfamiliar with the implementation.
