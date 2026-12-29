@@ -14,7 +14,7 @@ omitted when the engine exposes its current identity in the environment.
 ## Discovery and storage
 
 ```text
-node <helper> find --engine <claude|codex|antigravity> [--session <observed id>]
+node <helper> find --engine <claude|codex|antigravity|copilot> [--session <observed id>]
 node <helper> init --engine <engine> --workspace <canonical checkout or folder> --task <short task title>
 node <helper> status --root <chain root>
 ```
@@ -78,6 +78,69 @@ contract. Use Node.js 22.13 or later with the built-in `node:sqlite` module
 available. Older Node 22 builds may require `--experimental-sqlite` or lack the
 module.
 
+For GitHub Copilot CLI, use engine `copilot`. The observer reads
+`session-state/<session id>/events.jsonl` under `COPILOT_HOME` when it is an
+absolute path, otherwise under `~/.copilot`; an empty, padded or relative
+`COPILOT_HOME` is refused rather than redirected. Discovery (`locate`), session
+selection (`init` and `accept`, supplied or discovered) and direct CLI `observe`
+resolve both the effective `session-state` directory and the log path and
+require the resolved file to be `<session id>/events.jsonl` directly under that
+resolved `session-state` directory; copies, escaping links, missing
+`session-state` directories and invalid `COPILOT_HOME` values are refused
+without changing counts, while linked homes and recorded-log rereads stay
+supported. `locate` applies this before it stats or reads a link's target, lists
+each resolved log once and reports refused entries as exclusions. Locating or
+observing a log in another home requires setting `COPILOT_HOME` for that
+command. Shell commands in the session
+receive `COPILOT_AGENT_SESSION_ID`, so `--session` may be omitted there. A log
+is the root's own only when its directory name and every `session.start`
+`sessionId` agree, and that record declares schema `version` 1 from
+`copilot-agent`; any other version or producer is unrecognized and refused.
+Malformed records (non-object JSON lines, repeated JSON members, a
+`user.message` without a `data` object, or a counted root `idle` prompt with
+neither a usable `messageId` nor a usable record `id`) refuse the
+observation and leave counts unchanged.
+Observation reports the log's `copilotVersion` as `producerVersion`. One turn
+is a root `user.message` with `delivery` `idle`, keyed by its trimmed
+`messageId` (falling back to the trimmed record `id`).
+Subagent records, written inline with a top-level `agentId` or a `data.source`
+starting with `agent-`, never count. A `queued` `user.message` whose top-level
+`__copilotOriginatingMessageId` names an earlier root prompt (such as a stop-hook
+continuation; operator input may use the same shape) adds no turn and leaves
+turn verification unchanged.
+The exact empty root `user.message` with `data.source` `memory`, empty
+`data.content`, absent `delivery`, `messageId` and
+`__copilotOriginatingMessageId`, and absent or empty-array `attachments` also
+adds no turn and leaves turn verification unchanged (observed active repository
+memory uses this same empty-content shape, placing cited facts only in
+`transformedContent`). Any other memory record follows
+the ordinary rules for its delivery and identity. An unrecognized `delivery`
+value leaves new turns unverified, keeping the established count; while
+unverified and not due, start and prompt reminders state that new turns are not
+being counted, so the turn limit will not trigger for the rest of the session,
+and that the user can request a handoff.
+
+One completed Copilot compaction is a root `session.compaction_complete` record
+with `data.success` `true`, `data.outcome` `applied` and `data.trigger`
+`manual` (`/compact`) or `threshold` (the observed automatic compaction
+trigger), keyed by its trimmed `compactionAttemptId` (falling back to the
+trimmed record `id`). Start records, explicitly failed attempts
+(`data.success` `false`), subagent records and replays add none and leave
+`compactions.observable` unchanged (neither raising nor clearing a warning).
+Any other root completion result or trigger does not count: the observation
+keeps the established count and reports `compactions.observable: false` with
+the reason in `compactions.unobservable`.
+While that holds and succession is not due, start and prompt reminders state that
+some compactions are not being counted, so the compaction limit may not trigger,
+and that the user can request a handoff; later `manual` and `threshold`
+completions still count.
+When turns are also unverified, one reminder gives both warnings and offers the
+handoff once. A completion without a `data` object, or a countable one without a
+usable identity, refuses the observation and leaves counts unchanged. Other
+automatic compaction triggers may exist, so `compactions.observable: true` does
+not prove that no compaction of an unobserved kind occurred. Observation reads
+Copilot's log read-only.
+
 Storage selection is deterministic:
 
 - An owned Run: pass `--run-root <absolute existing run records>`. State lives
@@ -123,9 +186,18 @@ node <helper> complete --root <root> --engine <engine>
 Both thresholds accept positive safe integers; use `--compactions` for the
 other limit. Repeated initialization preserves policy. Counts come from root
 session logs, deduplicate events and retain historical sessions. A truncated
-already-established log can remain a lower bound; an unrecognizable log is an
+already-established log remains a lower bound, and an unrecognizable log is an
 error. A partial concurrent log write is refused: re-observe after it settles,
 and report persistent failure. Disabled/completed chains keep their records.
+
+For Copilot, counts stay marked as a lower bound for the rest of the session once
+a later observation no longer shows a turn or compaction already counted, or no
+longer reports a stored `turnsUnverified` or `compactionsUnobservable` reason.
+Counts keep every known identity. When a reason clears, its warning clears too,
+readable prompts and observed `manual` or `threshold` compactions count again,
+and the limits apply as usual. A Peer update that recognizes a formerly
+unfamiliar record clears its reason as well, so an intact log can also be
+marked as a lower bound.
 
 ## Original instruction evidence
 
@@ -155,11 +227,43 @@ record; a failed publication cannot replace that pointer with partial evidence.
 Source records are v1, owned by `tools/lib/successor-instructions.mjs`.
 
 The adapters retain Codex user `response_item` text, Claude user messages and
-queued-command steering, and Antigravity's explicit user request body. They
-exclude structurally identified tool results, meta messages and compaction
-summaries. Determine authority and addressees from the original task context.
-Channel labels identify where a message appeared, and hashes verify byte
-identity.
+queued-command steering, Antigravity's explicit user request body and Copilot
+root `user.message` `data.content` with its record, parent, message and
+interaction identities. Copilot logs must decode as lossless UTF-8 across every
+read (corrupt logs are refused without changing counts; marker scans skip
+unrelated corrupt logs). Copilot's `transformedContent` adds text such as the
+date and hook reminders, so it is never a source; non-string content becomes a
+limitation. No marker for shortened or replaced Copilot text is established, so
+capture cannot report one. A Copilot `queued` `user.message` naming an earlier
+root prompt adds no turn and is excluded from capture and limitations only when
+its `data.content` is byte-identical to `output.reason` of an unconflicted,
+identifiable, successful root-level (non-subagent) blocking `agentStop` hook
+invocation recorded between the first occurrence of the originating root prompt
+(tracked across the whole log, including lines before `fromLine`) and the
+queued message. Each blocking hook invocation excuses one distinct message
+identity bound to its originating prompt; conflicting or unidentified root stop
+records excuse nothing. Hook records are never captured. A root queued message
+naming an earlier prompt is captured verbatim with its originating message
+identity, and indexed as a limitation needing reconciliation, when it:
+
+- has attachments, meaning any `attachments` value except an absent field or an
+  empty array
+- has no usable identity, or reuses one that names a different prompt
+- matches no qualifying stop reason, for example because its text is altered, the
+  stop is outside that window or the stop already excused another message
+- matches only a subagent's blocking `agentStop` `hook.end` record
+
+A root queued message is also captured and indexed when it names a prompt the
+log does not record earlier, or reuses an excused identity without naming a
+prompt. Any other queued message that names no prompt is captured without that
+limitation.
+
+The exact empty root `data.source` `memory` record is excluded from capture with
+no entry and no limitation (any deviation follows the ordinary capture rules).
+Subagent messages are not retained. The adapters exclude structurally identified
+tool results, meta messages and compaction summaries. Determine authority and
+addressees from the original task context. Channel labels identify where a
+message appeared, and hashes verify byte identity.
 
 Antigravity retains original requests and steering in their observed order. When
 the primary record marks its content truncated, the helper joins the record to
@@ -181,6 +285,20 @@ their reconciliations even when this adapter can now trace the edge.
 Codex `thread_rolled_back` markers likewise require reconciliation; their dropped
 turns cannot be interpreted as ordinary later amendments. The adapter preserves
 ambiguous text as evidence instead of guessing which permission remains active.
+In Copilot logs, each root `session.info` with `data.infoType` `"rewind"` at or
+after `--from-line` (excluding subagent records) is reported as a reconciliation
+limitation with its line, reason and original non-blank record ID (or `null`).
+Surviving root prompts stay verbatim, removed prompts are never reconstructed,
+and strict changed-prefix refusal still protects already-captured bytes. An
+intact separate-session `/fork` (`data.infoType` `"fork"`) copies complete
+history and leaves the original intact, so it adds no limitation. Setting
+`--from-line` after a rewind marker produces no rewind limitation, and
+`excludedTextEntries` counts only surviving prompts before the boundary rather
+than deleted ones; when removed prompts may belong to the task, set
+`--from-line` at or before the rewind marker. Turn and compaction counting stay
+unchanged: a rewind that drops already-counted history still marks counts as a
+lower bound, while a rewind before the first observation leaves no lost-history
+marker in counts.
 An active development capture made before the Claude ancestry fields were added
 can be refreshed from its unchanged root log. The new record names the earlier
 source digest in `lineageEnrichedFrom`; original text and old blobs are preserved.
@@ -248,6 +366,8 @@ too.
   `[plugins."peer@peer"]` in its `config.toml`; in Antigravity, through
   `agy plugin list --json`. Antigravity reads the installed plugin's root
   `hooks.json` and runs its relative helper command from that plugin's directory.
+  In Copilot, `copilot plugin list --json` reports the plugin, which registers
+  its hooks through `hooks/copilot.json` and `COPILOT_PLUGIN_ROOT`.
   Skip the linked installation checks. Do not run
   `tools/install.mjs link` or merge a `hook-config` fragment: either adds a
   second copy of each hook. Where the engine exposes the hooks it discovered,
@@ -259,7 +379,9 @@ too.
   `unlink workflow` removes only installer-owned entries. For Antigravity the
   named group is `peer-successor` in `~/.gemini/config/hooks.json`. Use
   `--engine antigravity` to check that route separately when the other engines
-  use different installs. Resolve package reference and current-engine checks
+  use different installs. For Copilot the installer owns the whole file
+  `$COPILOT_HOME/hooks/peer-successor.json` (`~/.copilot/hooks/` when
+  `COPILOT_HOME` is unset) and keeps its receipt in that home, outside `hooks/`. Resolve package reference and current-engine checks
   before testing delivery.
 - **Neither:** use the manual fragment below.
 
@@ -275,8 +397,12 @@ node <helper> hook-config --engine <engine>
 
 This prints a configuration fragment, changing no settings. Claude and Codex
 use `SessionStart`, `UserPromptSubmit` and `Stop`. Antigravity uses
-`SessionStart`, `PreInvocation` and `Stop`. Each handler reads a JSON event
-from stdin. Use the fragment only when neither installation supplies the hooks. Inspect
+`SessionStart`, `PreInvocation` and `Stop`. Copilot uses `sessionStart`,
+`userPromptSubmitted` and `agentStop` in its own hook-file format; because its
+hook input names no event, each command passes `--event`. Each handler reads a
+JSON event from stdin. Copilot loads every JSON file in `$COPILOT_HOME/hooks/`,
+so save the Copilot fragment as one file of its own there rather than merging
+it into another owner's file. Use the fragment only when neither installation supplies the hooks. Inspect
 the host's discovered hooks first, since multiple configuration layers can run
 the same command. Merge the entries into the host's supported hook
 configuration, preserving every unrelated hook and avoiding duplicate commands.
@@ -305,6 +431,21 @@ behavior, not that the live host loaded the configuration.
 
 Claude and Codex use `SessionStart` and `UserPromptSubmit` to restore context.
 Their `Stop` uses `stop_hook_active` to prevent repeated continuation.
+Copilot `sessionStart` (source `new` or `resume`) and `userPromptSubmitted`
+return the reminder as top-level `additionalContext`. Copilot hook commands
+refuse stdin with invalid UTF-8 or repeated JSON members at any depth before
+decoding, lookup or counting (exiting nonzero with empty stdout and unchanged
+counts). Copilot `agentStop`
+returns `decision: "block"` at most once while `stop_hook_active` is false, and
+only when established counts make succession due or the observation fails.
+Unverified turns alone do not continue a stop; the `sessionStart` and
+`userPromptSubmitted` reminders report them.
+Subagent hook events carry `agentId` and `parentAgentId` and receive no
+reminder. Copilot runs every loaded source's hooks without deduplicating them,
+so with both the plugin and the linked file active, `userPromptSubmitted`
+reminders arrive twice. `sessionStart` reminders did so on an earlier CLI build
+and may still. The `SKILL.md` path in each notice names the source that delivered
+it.
 Antigravity `SessionStart` fires when a conversation starts. Do not rely on
 it after a resume, where tested CLI versions did not fire it: a registered
 root's reminder after resume arrives from the first `PreInvocation` of the
@@ -332,13 +473,47 @@ a prompt or compaction hook before recording that event. A not-due reminder
 therefore requests an explicit `observe` check before task work; it is not
 permission to continue based on the earlier count. No elapsed-time wait or
 hook event alone proves that the log has caught up. If a required observation
-remains unavailable, report it under the explicit-check rules above. Hooks and
-explicit checks share the lock; a concurrent-write error is reported, not zeroed.
+remains unavailable, report it under the explicit-check rules above. Hooks and explicit checks share the lock; a concurrent-write error is reported,
+not zeroed. Only Copilot hooks wait on `.lock` `EEXIST`: they watch the lock's
+parent directory, recheck exclusive creation right away and on each directory
+change, close the watcher on every exit, and reserve 10 seconds inside the
+30-second whole-command limit (counted from process start) so watch failure, a
+missed notification or wait exhaustion ends with one final exclusive attempt.
+The hook then answers from the chain state read under the lock. If it cannot
+create the lock or read that state, it reads the state once more without the
+lock and reports the first error, unless the chain was disabled, completed,
+transferred or retired meanwhile. Only exclusive creation grants ownership; `.lock` is
+never deleted on contention, elapsed time never proves abandonment, and
+explicit commands and unrelated errors fail immediately. Other session hooks
+allow up to 300 ms for a concurrent update to release the lock.
 
-The generated command quotes executable and helper paths for POSIX shells or
-Windows command shells. It refuses unsafe Windows metacharacters instead of
-emitting an ambiguous command. Check the runtime's actual shell when installing
-on Windows; an adapter test on another OS does not establish that integration.
+On Windows, the installer generates PowerShell commands for Codex and Copilot.
+The Copilot plugin provides both PowerShell and Bash commands. Verify live
+reminders in a fresh client session. Running a command in the expected shell
+alone does not confirm client delivery.
+
+Copilot support depends on the record and hook shapes described here, not on the
+CLI version. They are established for CLI `1.0.117` on macOS with linked hooks,
+a local `--plugin-dir`, or local Git marketplace hooks; inline `explore`
+subagent and custom-agent log records and their exclusion from root counts are
+established there with linked hooks. Three behaviors are established only on an
+earlier CLI build: raw subagent hook input fields (`sessionId`, `agentType`,
+`parentAgentId`), delivery of `sessionStart` context to the model, and
+duplicate `sessionStart` reminders. In headless prompt mode with a local
+`--plugin-dir`, pass `--trust-folder`; hooks may not run in an untrusted
+directory without it.
+
+Established support covers guided use of the installed skill and an externally
+driven Orca handoff on macOS with CLI `1.0.117`. Each of these behaviors is
+established on at least one of those routes, not on every route: applied
+`threshold` compaction counting, reminders and due stop, queued mid-turn input,
+conversation and file-restoring rewinds (including to the first prompt and
+across a manual compaction), forks, folder trust, unregistered local Git
+marketplace sessions, and active repository memory. Other CLI versions and
+routes, other automatic compaction triggers beyond `threshold`, rewind across
+an automatic compaction, transfer amendment and recovery, other memory sources,
+plugin installation from GitHub itself, and a handoff Copilot completes without
+an outside driver remain unverified.
 
 ### Recover a missing or failed Codex reminder
 

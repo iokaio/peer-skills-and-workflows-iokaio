@@ -5,12 +5,14 @@
 // still carrying the classifier that produced it, so a report can say which
 // classifier judged each cell and the earlier judgment stays auditable.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isoNow, ordinal, readJson, writeJson } from './common.mjs';
+import { isoNow, ordinal, readJson } from './common.mjs';
 import { ENGINE_DEFAULT_VERBOSITY, engineFor } from './engines.mjs';
 import { CLASSIFIER_BEFORE_RECORDS, inspectAttempt, skillSignatures } from './inspect.mjs';
 import { attemptRecord, readAttempt } from './attempt.mjs';
+import { loadSourceManifest, PRESERVE_AND_RERUN, verifySourceSnapshot } from './materialize.mjs';
 import { loadRevisedSuite } from './revise.mjs';
 import { resolveRunDir } from './run.mjs';
 import { loadSuite } from './suite.mjs';
@@ -44,16 +46,47 @@ export function listAttempts(runDir) {
   return found;
 }
 
-/** Copy `attemptDir/<name>.json` to the next free `<name>.NNN.json`; returns that file's name, or null when there was nothing to keep. */
-function keepPrevious(attemptDir, name) {
-  const current = path.join(attemptDir, `${name}.json`);
-  if (!fs.existsSync(current)) return null;
-  const taken = fs
-    .readdirSync(attemptDir)
-    .filter((entry) => new RegExp(`^${name}\\.\\d{3}\\.json$`).test(entry)).length;
-  const kept = `${name}.${ordinal(taken + 1)}.json`;
-  fs.copyFileSync(current, path.join(attemptDir, kept), fs.constants.COPYFILE_EXCL);
-  return kept;
+/**
+ * The one archive ordinal both earlier files of a reinspection are kept
+ * under: one above the highest existing `inspection.NNN.json` or
+ * `attempt.NNN.json`, so a gap or an orphan left by an interrupted
+ * reinspection never collides with a kept file.
+ */
+function nextArchiveOrdinal(attemptDir) {
+  let highest = 0;
+  for (const entry of fs.readdirSync(attemptDir)) {
+    const match = /^(?:inspection|attempt)\.(\d{3,})\.json$/.exec(entry);
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  return ordinal(highest + 1);
+}
+
+/**
+ * Replace `file` with `value` as JSON through a temporary sibling renamed
+ * into place, so `file` always holds a whole generation. The sibling's name
+ * carries the process ID and a random suffix and is created exclusively; only
+ * a sibling this call created is removed when anything fails, so a failed
+ * exclusive open never deletes a file that was already there.
+ */
+function replaceJson(file, value) {
+  const temporary = path.join(
+    path.dirname(file),
+    `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`,
+  );
+  let created = false;
+  try {
+    const descriptor = fs.openSync(temporary, 'wx');
+    created = true;
+    try {
+      fs.writeFileSync(descriptor, `${JSON.stringify(value, null, 2)}\n`);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    if (created) fs.rmSync(temporary, { force: true });
+    throw error;
+  }
 }
 
 /**
@@ -67,6 +100,7 @@ export function reinspectAttempt({
   skills,
   signatures,
   sourceRoot = null,
+  sourceManifest = undefined,
   suiteHash,
   recordedSuiteHash,
   now = Date.now,
@@ -85,13 +119,24 @@ export function reinspectAttempt({
   const engine = engineFor(command.engine);
   const exit = readJson(path.join(attemptDir, 'exit.json'));
   const fixtureManifest = readJson(path.join(attemptDir, 'fixture-manifest.json')).files;
-  const events = engine.events(fs.readFileSync(path.join(attemptDir, 'trace.jsonl'), 'utf8'));
+  const trace = fs.readFileSync(path.join(attemptDir, 'trace.jsonl'), engine.acceptsTraceBytes ? undefined : 'utf8');
+  const events = engine.events(trace);
   const finalReply = engine.finalReply(attemptDir, events);
   const effective = engine.effectiveSettings(events);
   const stderrFile = path.join(attemptDir, 'stderr.txt');
   const stderr = fs.existsSync(stderrFile) ? fs.readFileSync(stderrFile, 'utf8') : '';
 
+  const observedIsolation = engine.observeIsolation?.({ attemptDir, command, workspace, sourceRoot, events }) ?? null;
   const earlier = readJson(path.join(attemptDir, 'inspection.json'));
+  const resolvedManifest =
+    sourceManifest !== undefined
+      ? sourceManifest
+      : sourceRoot
+        ? (() => {
+            const loaded = loadSourceManifest(sourceRoot);
+            return loaded.ok ? loaded.files : { invalid: loaded.reason };
+          })()
+        : null;
   const inspection = inspectAttempt({
     caseDef,
     skills,
@@ -103,10 +148,14 @@ export function reinspectAttempt({
     effective,
     signatures,
     sourceRoot,
+    sourceManifest: resolvedManifest,
     now,
   });
+  if (observedIsolation) inspection.observedIsolation = observedIsolation;
   inspection.suite = { hash: suiteHash, recorded: recordedSuiteHash };
-  const kept = { inspection: keepPrevious(attemptDir, 'inspection'), attempt: keepPrevious(attemptDir, 'attempt') };
+  // Both records are prepared before anything is archived or written.
+  const archive = nextArchiveOrdinal(attemptDir);
+  const kept = { inspection: `inspection.${archive}.json`, attempt: `attempt.${archive}.json` };
   inspection.previous = [
     ...(earlier.previous ?? []),
     {
@@ -116,7 +165,6 @@ export function reinspectAttempt({
       verdict: earlier.verdict ?? null,
     },
   ];
-  writeJson(path.join(attemptDir, 'inspection.json'), inspection);
   const record = attemptRecord({
     attemptDir,
     caseDef,
@@ -132,6 +180,7 @@ export function reinspectAttempt({
     finalReply,
     effective,
     inspection,
+    observedIsolation,
     stderr,
     startedAt: previous.startedAt ?? exit.startedAt ?? null,
   });
@@ -145,7 +194,20 @@ export function reinspectAttempt({
       classifier: previous.classifier ?? { version: CLASSIFIER_BEFORE_RECORDS.version },
     },
   ];
-  writeJson(path.join(attemptDir, 'attempt.json'), record);
+  for (const name of ['inspection', 'attempt'])
+    fs.copyFileSync(
+      path.join(attemptDir, `${name}.json`),
+      path.join(attemptDir, kept[name]),
+      fs.constants.COPYFILE_EXCL,
+    );
+  // Each file is replaced whole, in two separate replacements: inspection.json
+  // first, then attempt.json. An interruption between them leaves a torn pair
+  // that buildReport refuses through assertCoherentPair (report.mjs) when the
+  // two disagree on a compared field, until a complete reinspection rewrites
+  // it. A change of status alone under a repeated clock, with every compared
+  // field equal, is not detected.
+  replaceJson(path.join(attemptDir, 'inspection.json'), inspection);
+  replaceJson(path.join(attemptDir, 'attempt.json'), record);
   return { previous, record, inspection, kept };
 }
 
@@ -168,11 +230,18 @@ export function reinspectRun({
 }) {
   const { location, existing } = resolveRunDir(runDir);
   if (!existing) throw new Error(`${location} holds no run`);
-  let suite = loadSuite(existing.suite.name, path.join(location, 'suites'));
+  const rerun = PRESERVE_AND_RERUN;
+  let suite;
+  try {
+    suite = loadSuite(existing.suite.name, path.join(location, 'suites'));
+  } catch (error) {
+    throw new Error(`the run's suite snapshot could not be loaded (${error.message}); ${rerun}`, { cause: error });
+  }
   if (suite.hash !== existing.suite.hash)
     throw new Error(
-      `the run's suite snapshot no longer matches its recorded hash ${existing.suite.hash}; the run directory was altered`,
+      `the run's suite snapshot no longer matches its recorded hash ${existing.suite.hash}; the run directory was altered; ${rerun}`,
     );
+  const { manifest: sourceManifest } = verifySourceSnapshot(location, existing.source);
   let revised = null;
   if (revision !== null) {
     revised = loadRevisedSuite(location, existing, revision, { repo });
@@ -210,6 +279,7 @@ export function reinspectRun({
         skills,
         signatures,
         sourceRoot: path.join(location, 'source'),
+        sourceManifest,
         suiteHash: suite.hash,
         recordedSuiteHash: existing.suite.hash,
         now,

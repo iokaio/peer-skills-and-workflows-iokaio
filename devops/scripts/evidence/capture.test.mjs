@@ -33,6 +33,17 @@ test('a complete capture retains each check outcome and raw streams for the iden
   const record = JSON.parse(fs.readFileSync(path.join(directory, 'record.json'), 'utf8'));
   assert.equal(record.head, head);
   assert.equal(record.indexTree, tree);
+  // Compared before the result, so a failed check is reported with its cause.
+  assert.deepEqual(
+    record.outcomes.map(({ name, outcome, status, signal, error = null }) => ({
+      name,
+      outcome,
+      status,
+      signal,
+      error,
+    })),
+    registry.map(({ name }) => ({ name, outcome: 'passed', status: 0, signal: null, error: null })),
+  );
   assert.equal(record.result, 'pass');
   // The attempt file holds exactly the identity written before the checks ran.
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, 'attempt.json'), 'utf8')), {
@@ -44,10 +55,6 @@ test('a complete capture retains each check outcome and raw streams for the iden
     indexTree: tree,
     selectionDigest: record.selectionDigest,
   });
-  assert.deepEqual(
-    record.outcomes.map(({ name, outcome, status }) => ({ name, outcome, status })),
-    registry.map(({ name }) => ({ name, outcome: 'passed', status: 0 })),
-  );
   for (const { name } of registry) {
     assert.equal(fs.readFileSync(path.join(directory, 'logs', `${name}.stdout.log`), 'utf8'), `${name} stdout é\n`);
     assert.equal(fs.readFileSync(path.join(directory, 'logs', `${name}.stderr.log`), 'utf8'), `${name} stderr\n`);

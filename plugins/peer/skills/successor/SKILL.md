@@ -13,8 +13,11 @@ task finishes or the operator disables succession. It grants no new authority
 over the work, approvals, other workers or external communication.
 
 This skill needs no plan or workflow binding. It supports root Claude Code,
-Codex and supported Antigravity CLI sessions with readable session logs and Orca
-launches; see [mechanics](references/mechanics.md) for verified runtime limits. A dispatched
+Codex and supported Antigravity CLI sessions with readable session logs and
+Orca launches, plus GitHub Copilot CLI root sessions for turn, manual
+`/compact` and `threshold` compaction observation, reminders and Orca handoff
+(some surfaces remain unverified; see [mechanics](references/mechanics.md) for
+runtime limits). A dispatched
 worker reports the need for replacement to its coordinator through its live
 preamble; it does not replace itself, acquire the Run or reset its assignment.
 Native subagent logs and runtimes without observable session identity are not

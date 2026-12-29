@@ -1,6 +1,6 @@
 # Maintainability
 
-Authority: `quality:corrabora/core-qualities/maintainability`
+Authority: `quality:corrobora/core-qualities/maintainability`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ The subject can be understood, diagnosed, changed, reused, and proven without ef
 
 **Modularity and orthogonality.** A change to one concern remains within a bounded cohesive set of owners, and unrelated concerns do not interact through hidden mutable state or ambiguous ownership.
 
-- Stable identifier: `quality:corrabora/core-qualities/maintainability#MA1`
+- Stable identifier: `quality:corrobora/core-qualities/maintainability#MA1`
 - Applicability: always considered
 - Scenario prompts:
   - Apply a representative change stimulus and identify the artifacts expected to absorb it.
@@ -24,7 +24,7 @@ The subject can be understood, diagnosed, changed, reused, and proven without ef
 
 **Reuse and composability.** Existing behavior is composed from one owner instead of reimplemented, and equivalent implementations preserve one shared observable contract.
 
-- Stable identifier: `quality:corrabora/core-qualities/maintainability#MA2`
+- Stable identifier: `quality:corrobora/core-qualities/maintainability#MA2`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise the shared contract against every implementation or consumer.
@@ -36,7 +36,7 @@ The subject can be understood, diagnosed, changed, reused, and proven without ef
 
 **Observability and diagnosability.** A maintainer can determine what occurred and why from structured telemetry, preserved error causes, and inspectable decision state.
 
-- Stable identifier: `quality:corrabora/core-qualities/maintainability#MA3`
+- Stable identifier: `quality:corrobora/core-qualities/maintainability#MA3`
 - Applicability: always considered
 - Scenario prompts:
   - Introduce a named failure or decision outcome and diagnose its branch and cause from available telemetry.
@@ -48,7 +48,7 @@ The subject can be understood, diagnosed, changed, reused, and proven without ef
 
 **Modifiability and simplicity.** Likely changes have a local extension point, and complexity remains proportionate, without central case rewrites, speculative indirection, or avoidable cleverness.
 
-- Stable identifier: `quality:corrabora/core-qualities/maintainability#MA4`
+- Stable identifier: `quality:corrobora/core-qualities/maintainability#MA4`
 - Applicability: always considered
 - Scenario prompts:
   - Apply a plausible extension and identify the minimal owners that must change.
@@ -60,7 +60,7 @@ The subject can be understood, diagnosed, changed, reused, and proven without ef
 
 **Testability and provability.** Behavior is provable at the tier where it lives because dependencies have controllable seams, failures can be induced, and nondeterminism can be supplied explicitly.
 
-- Stable identifier: `quality:corrabora/core-qualities/maintainability#MA5`
+- Stable identifier: `quality:corrobora/core-qualities/maintainability#MA5`
 - Applicability: `fact:portable/implementation-language-declared` is present
 - Scenario prompts:
   - Name the behavior and induce its success, failure, boundary, and nondeterministic cases at the owning tier.

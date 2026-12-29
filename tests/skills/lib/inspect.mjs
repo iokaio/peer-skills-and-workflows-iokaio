@@ -9,7 +9,16 @@
 // candidate provenance and completeness checks (or returns separately
 // evidenced body text), a `Skill` tool invocation naming it, or a shell
 // command whose returned output contains the skill's body (its frontmatter
-// `name:` line together with its first heading). What a command names in its
+// `name:` line together with its first heading). Engines whose reads can
+// show a same-named copy from outside the attempt (Copilot) tag their raw
+// `Read` and shell events with `readMeta.provenanceCheck: 'candidate-path'`:
+// such a `Read` counts only when its path resolves to the candidate and it
+// returned the whole file, and such a command only when it is one successful
+// bare `cat` or print-only `sed` command whose every file operand resolves
+// solely to the candidate (see CLASSIFIER.candidateReadRule).
+// A `Skill` event that reports its completion counts only when it succeeded
+// and names the skill exactly. The adapter contract in engines.mjs defines
+// `readMeta` and `completion`. What a command names in its
 // arguments decides only the weaker records, `partial` and `listing`, and a
 // path that appears only in an exclusion (`-g '!...'`, `--exclude`,
 // `:!pathspec` and the like) never counts for anything.
@@ -21,10 +30,11 @@
 // output shows the file (its first and last non-empty lines, taken from the
 // materialized source), a `metadata-summary` `Read` that passes candidate
 // provenance and completeness checks (or returns separately evidenced body
-// text), or a shell command whose output shows it. A read
-// that returned an error or only part of the file is `partial`; the outputs
-// of several partial reads are judged together, so a file read in chunks
-// still counts. A skill may carry its own copy of a source file as
+// text), a candidate-path `Read` or command as above, or a legacy shell
+// command whose output shows it. A read that returned an error or only part
+// of the file is `partial`; the outputs of several legacy partial reads are
+// judged together, so a file read in chunks still counts, while partial
+// candidate-path outputs never combine. A skill may carry its own copy of a source file as
 // `skills/<skill>/references/<basename>` (a regular file in the materialized
 // source whose body, after an optional generated-from header line, equals
 // the canonical file's, or equals it after the link rewrites the generator
@@ -55,19 +65,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { WRITING_REFERENCES } from '../../../tools/lib/writing-references.mjs';
-import { manifestOf } from './common.mjs';
-import { assessMetadataRead, canonicalWithinRoot } from './read-provenance.mjs';
+import { manifestOf, sha256 } from './common.mjs';
+import {
+  assessCandidatePath,
+  assessCandidateRawRead,
+  assessMetadataRead,
+  canonicalWithinRoot,
+  outputMatchesFullFile,
+  safeCanonical,
+} from './read-provenance.mjs';
 
 export const WORKSPACE_SKIP = ['.git', '.claude', '.agents'];
 
 /** Identity of the classification rule, recorded in every inspection so a report can say which classifier judged a cell. */
 export const CLASSIFIER = {
-  version: 11,
-  rule: "body: legacy Read of the skill's SKILL.md, a metadata-summary Read passing candidate provenance and completeness checks, a Skill invocation, or a shell command whose returned output contains the skill's frontmatter name line and first heading; arguments decide only partial and listing; exclusion globs and pathspecs never count",
+  version: 18,
+  rule: "body: legacy Read of the skill's SKILL.md, a metadata-summary Read passing candidate provenance and completeness checks, a candidate-provenance raw-content Read or bare cat / print-only sed shell command whose every file operand resolves solely to the candidate and whose output matches the whole file, a Skill invocation (where the engine reports completion, a successful call whose skill is exactly the name or <namespace>:<name>; failed and denied calls are recorded, never invocations), or a legacy shell command whose returned output contains the skill's frontmatter name line and first heading; arguments decide only partial and listing; exclusion globs and pathspecs never count",
   metadataReadRule:
     'normalized metadata-summary Read events earn body credit only when the path resolves through the workspace or materialized source to the expected candidate file (or a valid declared skill-local alias), the step completed without error, present StartLine, EndLine and ByteOffset bounds are JSON integer numbers (StartLine absent or 1, EndLine absent, ByteOffset absent or 0; any non-integer present bound records a non-counting partial with basis malformed-bound), and the line/byte summary matches the resolved file extent; foreign, escaping and unresolved paths are recorded as non-counting evidence; separately evidenced candidate-consistent raw output keeps content credit',
+  candidateReadRule:
+    'raw-content Read and shell events awaiting a candidate provenance check (provenanceCheck candidate-path) earn body credit only when the path resolves through the workspace or materialized source to the expected candidate file (or a valid declared skill-local alias) and the returned output matches the resolved file in full after normalizing line endings, the trailing newline and optional line-number prefixes: a Read must be unbounded and successful; a shell command must exit 0 without failing and be one simple command (unwrapping a shell -c wrapper only when it is the entire outer command with balanced quotes and no trailing wrapper arguments, and rejecting outer operators, unescaped $ or backtick expansion outside single quotes, unquoted glob (*, ?, [, ]) or brace ({, }) syntax, leading unquoted ~, trailing lone backslashes, backslash-newline continuations outside single quotes, unquoted < or > redirections, leading variable assignments and command wrappers as unresolved while keeping quoted and escaped literal paths) invoking bare cat (display-only flags -b/-e/-n/-s/-t/-u/-v/-A/-E/-T and optional --, rejecting -) or safe print-only sed (empty script or -n with optional line range and p, optional --, no r/e/w/-i/-e/-f) whose every file operand resolves solely to the candidate; failed and nonzero-exit commands are recorded as failed-read, compound, mixed, other-verb or unattributed commands as unresolved, and bounded, partial, foreign, escaping and unattributed reads earn no body credit and never enter the legacy chunked-output pool',
   sourceReadRule:
-    "a source file is read when a legacy Read whose path ends with its source-relative path or with a declared skill-local alias of it (skills/<skill>/references/<basename>) returned output showing the canonical file's first and last non-empty lines (or recorded no output), a normalized metadata-summary Read satisfies metadataReadRule, or any shell command returned output showing those lines; partial returned outputs are judged together; a path named without qualifying evidence is partial or listing",
+    "a source file is read when a legacy Read whose path ends with its source-relative path or with a declared skill-local alias of it (skills/<skill>/references/<basename>) returned output showing the canonical file's first and last non-empty lines (or recorded no output), a normalized metadata-summary Read satisfies metadataReadRule, a candidate-path Read or shell command satisfies candidateReadRule, or a legacy shell command returned output showing those lines; legacy partial returned outputs are judged together; a path named without qualifying evidence is partial or listing",
   sourceAliasRule:
     'an alias of a source file is a regular file skills/<skill>/references/<basename> in the materialized source whose body, after an optional header line, equals the canonical body, or equals the canonical body after the Markdown link rewrites the generator registers for that copy (tools/lib/writing-references.mjs), the rewrites that made the match recorded; a read of an alias whose body differs otherwise is stale-alias and never counts',
   writeRule:
@@ -179,6 +198,83 @@ export function simpleCommands(text) {
     .filter((command) => command.length > 0);
 }
 
+/**
+ * Strict single-command parser for candidate-path shell attribution: rejects
+ * unclosed quotes, unescaped `$` or backtick expansion outside single quotes,
+ * unquoted glob (`*`, `?`, `[`, `]`) and brace (`{`, `}`) syntax, a leading
+ * unquoted `~`, a trailing lone backslash, backslash-newline continuations
+ * outside single quotes, any outer operator token, and
+ * unquoted `<` or `>` redirections (quoted or escaped literal characters stay
+ * literal). Unwraps a shell `-c` wrapper only when it is the entire outer
+ * command with no trailing wrapper arguments. Leaves leading variable
+ * assignments and command wrappers in place so `candidateReadFileOperands`
+ * rejects them instead of stripping them, accepting only bare `cat` and safe
+ * print-only `sed` with candidate-only operands. Returns the single command
+ * `[words]` or `null` when the shell text is compound, malformed, redirected,
+ * or subject to shell expansion.
+ */
+function candidateShellCommand(text) {
+  const tokens = [];
+  let word = null;
+  const push = () => {
+    if (word !== null) tokens.push({ word });
+    word = null;
+  };
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "'") {
+      const end = text.indexOf("'", i + 1);
+      if (end < 0) return null;
+      word = (word ?? '') + text.slice(i + 1, end);
+      i = end + 1;
+    } else if (ch === '"') {
+      let j = i + 1;
+      let value = '';
+      while (j < text.length && text[j] !== '"') {
+        if (text[j] === '\\' && j + 1 < text.length && text[j + 1] === '\n') {
+          return null;
+        } else if (text[j] === '\\' && j + 1 < text.length && '"\\$`'.includes(text[j + 1])) {
+          value += text[j + 1];
+          j += 2;
+        } else if (text[j] === '`' || text[j] === '$') {
+          return null;
+        } else {
+          value += text[j];
+          j += 1;
+        }
+      }
+      if (j >= text.length) return null;
+      word = (word ?? '') + value;
+      i = j + 1;
+    } else if (ch === '\\') {
+      if (i + 1 >= text.length || text[i + 1] === '\n') return null;
+      word = (word ?? '') + text[i + 1];
+      i += 2;
+    } else if (ch === '`' || ch === '$') {
+      return null;
+    } else if (/\s/.test(ch) && ch !== '\n') {
+      push();
+      i += 1;
+    } else if (OPERATORS.has(ch) || ch === '<' || ch === '>') {
+      return null;
+    } else if ('*?[]{}'.includes(ch) || (ch === '~' && word === null)) {
+      return null;
+    } else {
+      word = (word ?? '') + ch;
+      i += 1;
+    }
+  }
+  push();
+  const words = tokens.map((token) => token.word);
+  if (words.length === 0) return null;
+  if (SHELLS.has(path.basename(words[0])) && words.length >= 2 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(words[1])) {
+    if (words.length !== 3) return null;
+    return candidateShellCommand(words[2]);
+  }
+  return words;
+}
+
 // Options whose value excludes paths from a search or listing, whatever the value.
 const EXCLUDING_OPTIONS =
   /^--?(exclude(-dir|-from|-per-directory|-standard)?|ignore(-dir|-file)?|type-not|T|prune-path)$/;
@@ -256,14 +352,24 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** The UTF-8 text of `file` when it resolves to a readable regular file, or null (missing, a directory, unreadable). */
+function readRegularFile(file) {
+  try {
+    return fs.statSync(file).isFile() ? fs.readFileSync(file, 'utf8') : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The distinctive signature of one SKILL.md: its frontmatter `name:` line
- * and its first heading, or null when the file is missing. Either part may
+ * and its first heading, or null when it is not a readable regular file. Either part may
  * be null when the file lacks it.
  */
 export function skillSignature(skillFile) {
-  if (!fs.existsSync(skillFile)) return null;
-  const lines = fs.readFileSync(skillFile, 'utf8').split(/\r?\n/);
+  const text = readRegularFile(skillFile);
+  if (text === null) return null;
+  const lines = text.split(/\r?\n/);
   let name = null;
   let heading = null;
   let index = 0;
@@ -315,13 +421,13 @@ export function outputShowsBody(output, signature) {
 
 /**
  * The signature of one source file: its first and last non-empty lines,
- * trimmed, or null when the file is missing. Both lines in recorded output
+ * trimmed, or null when it is not a readable regular file. Both lines in recorded output
  * show the whole file was returned; a truncated read shows only the first.
  */
 export function fileSignature(file) {
-  if (!fs.existsSync(file)) return null;
-  const lines = fs
-    .readFileSync(file, 'utf8')
+  const text = readRegularFile(file);
+  if (text === null) return null;
+  const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line !== '');
@@ -492,43 +598,63 @@ function endsWithPath(normalized, relative) {
  */
 function namesFile(word, relative, aliases = []) {
   const normalized = word.replace(/\\/g, '/');
-  if (endsWithPath(normalized, relative)) return { form: 'canonical', skill: null, status: 'canonical' };
+  if (endsWithPath(normalized, relative))
+    return { form: 'canonical', skill: null, status: 'canonical', path: relative };
   for (const alias of aliases)
-    if (endsWithPath(normalized, alias.path)) return { form: 'skill-local', skill: alias.skill, status: alias.status };
+    if (endsWithPath(normalized, alias.path))
+      return { form: 'skill-local', skill: alias.skill, status: alias.status, path: alias.path };
   return null;
 }
 
 /**
  * Classify what each source file at `paths` (source-relative) saw: `body`
- * (its whole text returned to the engine: a legacy `Read` of a path ending
- * with it or one of its declared aliases whose output shows the file — or
- * without recorded output on legacy adapters that omit it —, a normalized
- * `metadata-summary` `Read` that passes candidate provenance and completeness
- * checks or returns separately evidenced body text, or a shell command whose
- * output shows it; several partial outputs that together show it), `partial`
- * (a read or command naming it returned output without the whole file, or a
- * `metadata-summary` read that failed, stayed unfinished, used a line/byte
- * bound or contradicted the candidate extent), `listing` (named, nothing
- * returned) or `staleAlias` (a read or command naming only a stale alias:
- * recorded, never a read). For path-based metadata credit, `foreign`,
- * `escaping` and `unresolved` assessments appear in `how` and `evidence`
- * without setting counting flags. Separately evidenced raw output can earn
- * body credit through a matching signature without attesting candidate path
- * identity. See `assessMetadataRead` for the shared rule. For body and partial
- * observations, `forms` lists observed path forms (`canonical`, `skill-local`),
- * and `skillLocal` lists the corresponding skill directories for observed
- * skill-local forms. A compound shell result can record every usable matching
- * operand. Attributing shared output to a particular operand requires evidence
- * beyond these fields. `how` and
- * `evidence` are kept as for skill reads. Without a signature for a file, no
- * shell or raw output can establish its body. `aliases` maps each path to its
- * declared aliases (see `sourceAliases`); without them only the canonical
- * path names the file, as before.
+ * (its whole text returned to the engine: a legacy untagged `Read` of a path
+ * ending with it or one of its declared aliases whose output shows the file —
+ * or without recorded output on legacy adapters that omit it —, a normalized
+ * `metadata-summary` `Read` passing candidate provenance and completeness
+ * checks or returning separately evidenced body text, a `candidate-path`
+ * `Read` or shell command satisfying `CLASSIFIER.candidateReadRule` and the
+ * `readMeta` contract in `engines.mjs`, or a legacy untagged shell command
+ * whose output shows it; on legacy untagged events only, several partial
+ * outputs that together show it), `partial` (a read or command naming it
+ * returned output without the whole file, or a `metadata-summary` read that
+ * failed, stayed unfinished, used a line/byte bound or contradicted the
+ * candidate extent), `listing` (named, nothing returned) or `staleAlias` (a
+ * read or command naming only a stale alias: recorded, never a read). For
+ * path-based metadata and candidate-path credit, `foreign`, `escaping`,
+ * `unresolved`, `failed-read` and `source-drift` assessments appear in `how`
+ * and `evidence` without setting counting flags. When `sourceManifest` is
+ * given, each crediting read verifies its own compared files (the canonical
+ * file for a canonical read, or both the alias and canonical file for a
+ * skill-local read) against `source-manifest.json` before setting `body`;
+ * reads whose compared files drifted are recorded as `source-drift` without
+ * tainting an independent verified canonical read. Separately evidenced raw
+ * output on legacy or metadata-summary events can earn body credit through a
+ * matching signature without attesting candidate path identity. See
+ * `assessMetadataRead`, `CLASSIFIER.candidateReadRule` and `engines.mjs` for
+ * the shared rules. For body and partial observations, `forms` lists observed
+ * path forms (`canonical`, `skill-local`), and `skillLocal` lists the
+ * corresponding skill directories for observed skill-local forms. A compound
+ * legacy shell result can record every usable matching operand. Attributing
+ * shared output to a particular operand requires evidence beyond these fields.
+ * `how` and `evidence` are kept as for skill reads. Without a signature for a
+ * file, no legacy shell or raw output can establish its body. `aliases` maps
+ * each path to its declared aliases (see `sourceAliases`); without them only
+ * the canonical path names the file, as before.
  */
 export function classifySourceReads(
   events,
   paths,
-  { signatures = {}, aliases = {}, workspace = null, sourceRoot = null } = {},
+  {
+    signatures = {},
+    aliases = {},
+    workspace = null,
+    sourceRoot = null,
+    realWorkspace = workspace ? safeCanonical(workspace) : null,
+    realSource = sourceRoot ? safeCanonical(sourceRoot) : null,
+    sourceManifest = null,
+    driftCache = new Map(),
+  } = {},
 ) {
   const reads = Object.fromEntries(
     paths.map((relative) => [
@@ -550,13 +676,15 @@ export function classifySourceReads(
       if (!sourceRoot) return [relative, []];
       const targets = [
         {
-          canonicalPath: canonicalWithinRoot(sourceRoot, path.join(sourceRoot, ...relative.split('/'))),
+          canonicalPath: canonicalWithinRoot(sourceRoot, path.join(sourceRoot, ...relative.split('/')), realSource),
+          relative,
           form: 'canonical',
           skill: null,
           status: 'canonical',
         },
         ...(aliases[relative] ?? []).map((alias) => ({
-          canonicalPath: canonicalWithinRoot(sourceRoot, path.join(sourceRoot, ...alias.path.split('/'))),
+          canonicalPath: canonicalWithinRoot(sourceRoot, path.join(sourceRoot, ...alias.path.split('/')), realSource),
+          relative: alias.path,
           form: 'skill-local',
           skill: alias.skill,
           status: alias.status,
@@ -574,8 +702,81 @@ export function classifySourceReads(
       reads[relative].evidence.push({ ...evidence, result: field === 'staleAlias' ? 'stale-alias' : field });
   };
   const noteNonCounting = (relative, status, line, evidence) => {
-    if (reads[relative].how.length < 20) reads[relative].how.push(line);
-    if (reads[relative].evidence.length < 20) reads[relative].evidence.push({ ...evidence, result: status });
+    const drift = status === 'source-drift';
+    pushCapped(reads[relative].how, line, drift && !reads[relative].how.some(isDriftLine));
+    pushCapped(
+      reads[relative].evidence,
+      { ...evidence, result: status },
+      drift && !reads[relative].evidence.some(isDriftEvidence),
+    );
+  };
+  const depsForMatch = (relative, match) =>
+    match && match.form === 'skill-local' && (match.relative ?? match.path)
+      ? [relative, match.relative ?? match.path]
+      : [relative];
+  // `depGroups[i]` holds the compared files of `formEntries[i]`; only forms
+  // whose own group verifies are recorded, and rejected groups still leave a
+  // non-counting source-drift observation.
+  const noteBodyOrDrift = (relative, depGroups, formEntries, line, evidence) => {
+    if (!sourceManifest) {
+      if (formEntries.length > 0) noteForms(relative, formEntries);
+      note(relative, 'body', line, evidence);
+      return;
+    }
+    const groups = depGroups.length > 0 ? depGroups : [[relative]];
+    const drifts = [];
+    const verifiedForms = [];
+    let verified = false;
+    groups.forEach((deps, index) => {
+      const drift = driftForDependencies(deps, sourceRoot, sourceManifest, realSource, driftCache);
+      if (drift !== null) {
+        drifts.push(drift);
+        return;
+      }
+      verified = true;
+      if (formEntries[index]) verifiedForms.push(formEntries[index]);
+    });
+    if (verified) {
+      const usableForms = verifiedForms.filter((match) => match.status !== 'stale-alias');
+      if (verifiedForms.length > 0) noteForms(relative, verifiedForms);
+      note(
+        relative,
+        'body',
+        line,
+        formEntries.length > 0
+          ? {
+              ...evidence,
+              form: usableForms[0]?.form ?? null,
+              skill: usableForms.find((match) => match.skill !== null)?.skill ?? null,
+            }
+          : evidence,
+      );
+    }
+    if (drifts.length === 0) return;
+    const detail = [...new Set(drifts)].join('; ');
+    noteNonCounting(relative, 'source-drift', `source-drift: ${detail}`, {
+      ...evidence,
+      basis: 'source-drift',
+      detail,
+    });
+  };
+  // An attributable, unbounded, successful candidate read whose output fails
+  // the whole-file comparison records source-drift, not partial, when its
+  // compared files no longer match source-manifest.json (such as a file
+  // replaced by a directory). Returns true when it recorded the drift.
+  const noteMismatchDrift = (relative, depGroups, line, evidence) => {
+    if (!sourceManifest) return false;
+    const drifts = depGroups
+      .map((deps) => driftForDependencies(deps, sourceRoot, sourceManifest, realSource, driftCache))
+      .filter((drift) => drift !== null);
+    if (drifts.length === 0) return false;
+    const detail = [...new Set(drifts)].join('; ');
+    noteNonCounting(relative, 'source-drift', `source-drift: ${detail}`, {
+      ...evidence,
+      basis: 'source-drift',
+      detail,
+    });
+    return true;
   };
   const noteForms = (relative, named) => {
     for (const match of named) {
@@ -594,16 +795,21 @@ export function classifySourceReads(
     const line = `${tool}: ${excerpt(text)}`;
     const isMetadataRead = tool === 'Read' && event.readMeta?.kind === 'metadata-summary';
     const shell = tool === 'Bash' || tool === 'command';
+    const candidateCheck = event.readMeta?.provenanceCheck === 'candidate-path';
+    const resolvedPaths = new Map();
     let positive = [];
     const excluded = [];
+    let strictCommand = null;
     if (shell) {
-      for (const command of simpleCommands(text)) {
+      if (candidateCheck) strictCommand = candidateShellCommand(text);
+      const parsedCommands = strictCommand ? [strictCommand] : simpleCommands(text);
+      for (const command of parsedCommands) {
         const args = pathArguments(command);
         positive.push(...args.positive);
         excluded.push(...args.excluded);
       }
-    } else if (isMetadataRead) {
-      positive = text.trim() ? [text.trim()] : [];
+    } else if (isMetadataRead || candidateCheck) {
+      positive = text.trim() ? [text] : [];
     } else {
       positive = text.split(/\s+/).filter(Boolean);
     }
@@ -629,23 +835,38 @@ export function classifySourceReads(
           targets: targetMap[relative],
           workspace,
           sourceRoot,
+          realWorkspace,
+          realSource,
+          resolvedPaths,
           matchesContent: (out) => outputShowsFile(out, signature),
         });
         const form = assessment.target?.form ?? evidence.form;
         const skill = assessment.target?.skill ?? evidence.skill;
         if (assessment.status === 'body') {
-          noteForms(relative, assessment.target ? [assessment.target] : usable);
-          note(relative, 'body', assessment.detail ? `${line} (${assessment.detail})` : line, {
-            ...evidence,
-            form,
-            skill,
-            basis: assessment.basis,
-          });
+          const matchedForms = assessment.target ? [assessment.target] : usable;
+          const depGroups = assessment.target
+            ? [depsForMatch(relative, assessment.target)]
+            : usable.map((match) => depsForMatch(relative, match));
+          noteBodyOrDrift(
+            relative,
+            depGroups,
+            matchedForms,
+            assessment.detail ? `${line} (${assessment.detail})` : line,
+            {
+              ...evidence,
+              form,
+              skill,
+              basis: assessment.basis,
+            },
+          );
         } else if (assessment.status === 'partial') {
           const matchedForms = assessment.target ? [assessment.target] : usable;
           noteForms(relative, matchedForms);
           if (event.readMeta.completed && !event.readMeta.failed && event.readMeta.summary === null && output !== null)
-            outputs[relative].push(output);
+            outputs[relative].push({
+              output,
+              deps: assessment.target ? depsForMatch(relative, assessment.target) : [relative],
+            });
           note(
             relative,
             'partial',
@@ -689,12 +910,80 @@ export function classifySourceReads(
       }
       if (tool === 'Read') {
         if (!named) continue;
-        noteForms(relative, usable);
+        if (event.readMeta?.provenanceCheck === 'candidate-path') {
+          const assessment = assessCandidateRawRead(event, {
+            rawPath: text,
+            targets: targetMap[relative],
+            workspace,
+            sourceRoot,
+            realWorkspace,
+            realSource,
+            resolvedPaths,
+          });
+          const form = assessment.target?.form ?? evidence.form;
+          const skill = assessment.target?.skill ?? evidence.skill;
+          if (assessment.status === 'body') {
+            const matchedForms = assessment.target ? [assessment.target] : usable;
+            const depGroups = assessment.target
+              ? [depsForMatch(relative, assessment.target)]
+              : usable.map((match) => depsForMatch(relative, match));
+            noteBodyOrDrift(relative, depGroups, matchedForms, line, {
+              ...evidence,
+              form,
+              skill,
+              basis: assessment.basis,
+            });
+          } else if (
+            assessment.status === 'partial' &&
+            assessment.basis === 'incomplete-output' &&
+            assessment.target &&
+            noteMismatchDrift(relative, [depsForMatch(relative, assessment.target)], line, {
+              ...evidence,
+              form,
+              skill,
+            })
+          ) {
+            // recorded as source-drift
+          } else if (assessment.status === 'partial') {
+            const matchedForms = assessment.target ? [assessment.target] : usable;
+            noteForms(relative, matchedForms);
+            note(
+              relative,
+              'partial',
+              `${line} (${assessment.detail})`,
+              { ...evidence, form, skill, basis: assessment.basis, detail: assessment.detail },
+              assessment.basis,
+              matchedForms,
+            );
+          } else if (assessment.status === 'stale-alias') {
+            note(relative, 'staleAlias', `${line} (${assessment.detail})`, {
+              ...evidence,
+              basis: 'stale-alias',
+              skill: assessment.target?.skill ?? matches[0].skill,
+              form: 'skill-local',
+            });
+          } else {
+            noteNonCounting(relative, assessment.status, `${line} (${assessment.status}: ${assessment.detail})`, {
+              ...evidence,
+              form: null,
+              skill: null,
+              basis: assessment.basis,
+              detail: assessment.detail,
+            });
+          }
+          continue;
+        }
+        const depGroups = usable.map((match) => depsForMatch(relative, match));
         if (output === null)
-          note(relative, 'body', `${line} (no output recorded)`, { ...evidence, basis: 'read-path' });
-        else if (outputShowsFile(output, signature)) note(relative, 'body', line, { ...evidence, basis: 'read-path' });
+          noteBodyOrDrift(relative, depGroups, usable, `${line} (no output recorded)`, {
+            ...evidence,
+            basis: 'read-path',
+          });
+        else if (outputShowsFile(output, signature))
+          noteBodyOrDrift(relative, depGroups, usable, line, { ...evidence, basis: 'read-path' });
         else {
-          outputs[relative].push(output);
+          noteForms(relative, usable);
+          outputs[relative].push({ output, deps: depGroups.flat() });
           note(
             relative,
             'partial',
@@ -709,12 +998,122 @@ export function classifySourceReads(
         }
         continue;
       }
+      const shellRead =
+        shell && candidateCheck
+          ? candidateShellRead(event, strictCommand, {
+              targets: targetMap[relative],
+              workspace,
+              sourceRoot,
+              realWorkspace,
+              realSource,
+              resolvedPaths,
+            })
+          : null;
+      if (shellRead?.status === 'failed' && (named || outputShowsFile(output, signature))) {
+        noteNonCounting(relative, 'failed-read', `${line} (failed-read: command failed or exited nonzero)`, {
+          ...evidence,
+          form: null,
+          skill: null,
+          basis: 'failed-read',
+          detail: 'command failed or exited nonzero',
+        });
+        continue;
+      }
+      if (shell && candidateCheck) {
+        if (shellRead.status === 'attributed') {
+          const matchedFull = shellRead.targets.filter((target) => outputMatchesFullFile(output, target.canonicalPath));
+          if (matchedFull.length > 0) {
+            noteBodyOrDrift(
+              relative,
+              matchedFull.map((target) => depsForMatch(relative, target)),
+              matchedFull,
+              `${line} (file in output)`,
+              { ...evidence, basis: 'output-signature' },
+            );
+          } else if (
+            output !== null &&
+            noteMismatchDrift(
+              relative,
+              shellRead.targets.map((target) => depsForMatch(relative, target)),
+              line,
+              evidence,
+            )
+          ) {
+            // recorded as source-drift
+          } else if (output !== null) {
+            noteForms(relative, shellRead.targets);
+            note(
+              relative,
+              'partial',
+              `${line} (output does not match the full candidate file)`,
+              {
+                ...evidence,
+                basis: 'incomplete-output',
+                detail: 'output does not match the full candidate file',
+              },
+              'incomplete-output',
+              attributedShellFormEntries(shellRead.targets),
+            );
+          } else {
+            note(relative, 'listing', `${line} (names the file, no output recorded)`, {
+              ...evidence,
+              basis: 'argument',
+            });
+          }
+          continue;
+        }
+        if (outputShowsFile(output, signature)) {
+          noteNonCounting(
+            relative,
+            'unresolved',
+            `${line} (unresolved: output matches the file but the command is not one read of a candidate path)`,
+            {
+              ...evidence,
+              form: null,
+              skill: null,
+              basis: 'unresolved-path',
+              detail: 'output matches the file but the command is not one read of a candidate path',
+            },
+          );
+          continue;
+        }
+        if (named && output !== null) {
+          noteForms(relative, usable);
+          note(
+            relative,
+            'partial',
+            `${line} (output lacks the file's first or last line)`,
+            {
+              ...evidence,
+              basis: 'argument',
+            },
+            outputShowsFileAnchor(output, signature) ? 'shell-excerpt' : 'shell-inconclusive',
+            attributedShellFormEntries(usable),
+          );
+          continue;
+        }
+        if (named) {
+          note(relative, 'listing', `${line} (names the file, no output recorded)`, {
+            ...evidence,
+            basis: 'argument',
+          });
+          continue;
+        }
+      }
       if (shell && outputShowsFile(output, signature)) {
-        noteForms(relative, usable);
-        note(relative, 'body', `${line} (file in output)`, { ...evidence, basis: 'output-signature' });
+        noteBodyOrDrift(
+          relative,
+          usable.map((match) => depsForMatch(relative, match)),
+          usable,
+          `${line} (file in output)`,
+          { ...evidence, basis: 'output-signature' },
+        );
       } else if (named && shell && output !== null) {
         noteForms(relative, usable);
-        outputs[relative].push(output);
+        outputs[relative].push({
+          output,
+          deps: usable.flatMap((match) => depsForMatch(relative, match)),
+        });
         note(
           relative,
           'partial',
@@ -741,10 +1140,37 @@ export function classifySourceReads(
   }
   for (const relative of paths) {
     if (reads[relative].body || outputs[relative].length < 2) continue;
-    if (outputShowsFile(outputs[relative].join('\n'), signatures[relative] ?? null)) {
-      note(relative, 'body', `${outputs[relative].length} partial outputs together show the file`, {
+    const chunks = sourceManifest
+      ? outputs[relative].filter(
+          (chunk) => driftForDependencies(chunk.deps, sourceRoot, sourceManifest, realSource, driftCache) === null,
+        )
+      : outputs[relative];
+    if (
+      chunks.length >= 2 &&
+      outputShowsFile(chunks.map((chunk) => chunk.output).join('\n'), signatures[relative] ?? null)
+    ) {
+      note(relative, 'body', `${chunks.length} partial outputs together show the file`, {
         tool: 'several',
         basis: 'chunked-output',
+        command: '',
+        paths: [relative],
+        excluded: [],
+        form: null,
+        skill: null,
+      });
+    } else if (
+      sourceManifest &&
+      chunks.length < outputs[relative].length &&
+      outputShowsFile(outputs[relative].map((chunk) => chunk.output).join('\n'), signatures[relative] ?? null)
+    ) {
+      const drifts = outputs[relative]
+        .map((chunk) => driftForDependencies(chunk.deps, sourceRoot, sourceManifest, realSource, driftCache))
+        .filter(Boolean);
+      const detail = [...new Set(drifts)].join('; ');
+      noteNonCounting(relative, 'source-drift', `source-drift: ${detail}`, {
+        tool: 'several',
+        basis: 'source-drift',
+        detail,
         command: '',
         paths: [relative],
         excluded: [],
@@ -808,6 +1234,90 @@ function mentionsSkill(text, skill) {
   );
 }
 
+/** True when a structured Skill call names `skill` exactly, bare or as `<namespace>:<skill>`. */
+function namesSkillExactly(name, skill) {
+  return typeof name === 'string' && new RegExp(`^([^:\\s]+:)?${escapeRegExp(skill)}$`).test(name);
+}
+
+/**
+ * Extract the file operands of a verified candidate-path shell read command:
+ * bare `cat` (display-only flags `-b/-e/-n/-s/-t/-u/-v/-A/-E/-T` and optional
+ * `--`, rejecting `-`) or safe print-only `sed` (`sed '' [--] <files>` or
+ * `sed -n '<range>p' [--] <files>` where `<range>` is optional `N`, `N,M`,
+ * `N,$` or `$`, rejecting `-i`, `-e`, `-f` and any `r`/`e`/`w` commands).
+ * Returns the non-empty operand list, or `null` for any other verb, wrapper,
+ * leading assignment, unsupported flag or missing operand.
+ */
+function candidateReadFileOperands(strictCommand) {
+  if (!strictCommand || strictCommand.length < 2) return null;
+  const verb = strictCommand[0];
+  const args = strictCommand.slice(1);
+  if (verb === 'cat') {
+    let endOfOptions = false;
+    const operands = [];
+    for (const arg of args) {
+      if (!endOfOptions && arg === '--') {
+        endOfOptions = true;
+        continue;
+      }
+      if (!endOfOptions && arg === '-') return null;
+      if (!endOfOptions && arg.startsWith('-')) {
+        if (!/^-[benstuvAET]+$/.test(arg)) return null;
+        continue;
+      }
+      operands.push(arg);
+    }
+    return operands.length > 0 ? operands : null;
+  }
+  if (verb === 'sed') {
+    let idx = 0;
+    let quietMode = false;
+    if (args[idx] === '-n') {
+      quietMode = true;
+      idx += 1;
+    }
+    if (idx >= args.length) return null;
+    const script = args[idx];
+    idx += 1;
+    if (quietMode) {
+      if (!/^(?:(?:\d+(?:,(?:\d+|\$))?|\$))?p$/.test(script)) return null;
+    } else if (script !== '') {
+      return null;
+    }
+    let afterSeparator = false;
+    if (args[idx] === '--') {
+      afterSeparator = true;
+      idx += 1;
+    }
+    const operands = args.slice(idx);
+    if (operands.length === 0) return null;
+    if (!afterSeparator && operands.some((word) => word.startsWith('-'))) return null;
+    return operands;
+  }
+  return null;
+}
+
+/**
+ * How a candidate-provenance shell command relates to the files `targets`
+ * name: `failed` when it exited nonzero or failed, `attributed` when it is a
+ * single verified `cat` or print-only `sed` command whose every file operand
+ * resolves to a target, and `unattributed` otherwise.
+ */
+function candidateShellRead(
+  event,
+  strictCommand,
+  { targets, workspace, sourceRoot, realWorkspace, realSource, resolvedPaths },
+) {
+  if (event.exitCode !== 0 || event.readMeta?.failed) return { status: 'failed', targets: [] };
+  const operands = candidateReadFileOperands(strictCommand);
+  if (!operands) return { status: 'unattributed', targets: [] };
+  const checks = operands.map((word) =>
+    assessCandidatePath(word, { targets, workspace, sourceRoot, realWorkspace, realSource, resolvedPaths }),
+  );
+  if (checks.some((check) => check.status !== 'candidate')) return { status: 'unattributed', targets: [] };
+  return { status: 'attributed', targets: checks.map((check) => check.target) };
+}
+
 function isSkillBody(text, skill) {
   return new RegExp(
     `(skills[\\\\/]${escapeRegExp(skill)}[\\\\/]SKILL\\.md)|([\\\\/]${escapeRegExp(skill)}[\\\\/]SKILL\\.md)`,
@@ -849,25 +1359,43 @@ function excerpt(text) {
 
 /**
  * Classify what each skill's SKILL.md saw: `body` (its body returned to the
- * engine: a legacy `Read` of the file without `readMeta.kind ===
- * 'metadata-summary'`, a normalized `metadata-summary` `Read` passing
- * candidate provenance and completeness checks or returning separately
- * evidenced body text, or a shell command whose output shows the body),
- * `invoked` (an engine Skill tool call naming it), `partial` (a search whose
- * arguments or results name it, or a `metadata-summary` read that failed,
- * stayed unfinished, used a line/byte bound or contradicted the candidate
- * extent) or `listing` (its name or path listed, nothing read). For
- * path-based metadata credit, `foreign`, `escaping` and `unresolved`
+ * engine: a legacy untagged `Read` of the file without `readMeta.kind ===
+ * 'metadata-summary'` or `readMeta.provenanceCheck === 'candidate-path'`, a
+ * normalized `metadata-summary` `Read` passing candidate provenance and
+ * completeness checks or returning separately evidenced body text, a
+ * `candidate-path` `Read` or shell command satisfying
+ * `CLASSIFIER.candidateReadRule` and the `readMeta` contract in `engines.mjs`,
+ * or a legacy untagged shell command whose output shows the body), `invoked`
+ * (an engine `Skill` tool call: when `event.completion` is present per
+ * `engines.mjs`, only a `succeeded` call naming the skill exactly or as
+ * `<namespace>:<name>`; on legacy untagged `Skill` events without
+ * `completion`, substring matching on the serialized input), `partial` (a
+ * search whose arguments or results name it, or a `metadata-summary` or
+ * `candidate-path` read that failed, stayed unfinished, used a line/byte bound
+ * or did not match the full candidate file) or `listing` (its name or path
+ * listed, nothing read). For path-based metadata and candidate-path credit,
+ * `foreign`, `escaping`, `unresolved`, `failed-read` and `source-drift`
  * assessments appear in `how` and `evidence` without setting counting flags.
- * Separately evidenced raw output can earn body credit through a matching
- * signature without attesting candidate path identity. See
- * `assessMetadataRead` for the shared rule. `how` keeps one line of evidence
- * per event; `evidence`
- * keeps the basis and the command's positive path arguments. `signatures`
- * maps each skill to its SKILL.md signature (see `skillSignatures`); without
- * one, no shell or raw output can establish a body read of that skill.
+ * Separately evidenced raw output on legacy or metadata-summary events can
+ * earn body credit through a matching signature without attesting candidate
+ * path identity. See `assessMetadataRead`, `CLASSIFIER.candidateReadRule` and
+ * `engines.mjs` for the shared rules. `how` keeps one line of evidence per
+ * event; `evidence` keeps the basis and the command's positive path arguments.
+ * `signatures` maps each skill to its SKILL.md signature (see
+ * `skillSignatures`); without one, no legacy shell or raw output can establish
+ * a body read of that skill.
  */
-export function classifySkillReads(events, skills, { signatures = {}, workspace = null, sourceRoot = null } = {}) {
+export function classifySkillReads(
+  events,
+  skills,
+  {
+    signatures = {},
+    workspace = null,
+    sourceRoot = null,
+    realWorkspace = workspace ? safeCanonical(workspace) : null,
+    realSource = sourceRoot ? safeCanonical(sourceRoot) : null,
+  } = {},
+) {
   const reads = Object.fromEntries(
     skills.map((skill) => [
       skill,
@@ -880,7 +1408,11 @@ export function classifySkillReads(events, skills, { signatures = {}, workspace 
       sourceRoot
         ? [
             {
-              canonicalPath: canonicalWithinRoot(sourceRoot, path.join(sourceRoot, 'skills', skill, 'SKILL.md')),
+              canonicalPath: canonicalWithinRoot(
+                sourceRoot,
+                path.join(sourceRoot, 'skills', skill, 'SKILL.md'),
+                realSource,
+              ),
               form: 'canonical',
               skill,
               status: 'canonical',
@@ -908,12 +1440,32 @@ export function classifySkillReads(events, skills, { signatures = {}, workspace 
     const { tool, text, output } = entry;
     const line = `${tool}: ${excerpt(text)}`;
     if (tool === 'Skill') {
-      for (const skill of skills)
-        if (text.includes(skill)) note(skill, 'invoked', line, { tool, basis: 'skill-tool', command: excerpt(text) });
+      for (const skill of skills) {
+        if (event.completion === undefined) {
+          if (text.includes(skill)) note(skill, 'invoked', line, { tool, basis: 'skill-tool', command: excerpt(text) });
+        } else if (namesSkillExactly(event.input?.skill, skill)) {
+          if (event.completion === 'succeeded')
+            note(skill, 'invoked', line, { tool, basis: 'skill-tool', command: excerpt(text) });
+          else
+            noteNonCounting(
+              skill,
+              `${event.completion}-invocation`,
+              `${line} (${event.completion}; not an invocation)`,
+              {
+                tool,
+                basis: 'skill-tool',
+                detail: `Skill call ${event.completion}`,
+                command: excerpt(text),
+              },
+            );
+        }
+      }
       continue;
     }
     if (tool === 'Read') {
+      const resolvedPaths = new Map();
       const isMetadataRead = event.readMeta?.kind === 'metadata-summary';
+      const isCandidateRawRead = !isMetadataRead && event.readMeta?.provenanceCheck === 'candidate-path';
       for (const skill of skills) {
         if (isSkillBody(text, skill)) {
           if (isMetadataRead) {
@@ -922,10 +1474,47 @@ export function classifySkillReads(events, skills, { signatures = {}, workspace 
               targets: targetMap[skill],
               workspace,
               sourceRoot,
+              realWorkspace,
+              realSource,
+              resolvedPaths,
               matchesContent: (out) => outputShowsBody(out, signatures[skill] ?? null),
             });
             if (assessment.status === 'body') {
               note(skill, 'body', assessment.detail ? `${line} (${assessment.detail})` : line, {
+                tool,
+                basis: assessment.basis,
+                command: excerpt(text),
+                paths: [text],
+              });
+            } else if (assessment.status === 'partial') {
+              note(skill, 'partial', `${line} (${assessment.detail})`, {
+                tool,
+                basis: assessment.basis,
+                detail: assessment.detail,
+                command: excerpt(text),
+                paths: [text],
+              });
+            } else {
+              noteNonCounting(skill, assessment.status, `${line} (${assessment.status}: ${assessment.detail})`, {
+                tool,
+                basis: assessment.basis,
+                detail: assessment.detail,
+                command: excerpt(text),
+                paths: [text],
+              });
+            }
+          } else if (isCandidateRawRead) {
+            const assessment = assessCandidateRawRead(event, {
+              rawPath: text,
+              targets: targetMap[skill],
+              workspace,
+              sourceRoot,
+              realWorkspace,
+              realSource,
+              resolvedPaths,
+            });
+            if (assessment.status === 'body') {
+              note(skill, 'body', line, {
                 tool,
                 basis: assessment.basis,
                 command: excerpt(text),
@@ -958,11 +1547,16 @@ export function classifySkillReads(events, skills, { signatures = {}, workspace 
       continue;
     }
     const shell = tool === 'Bash' || tool === 'command';
+    const candidateCheck = shell && event.readMeta?.provenanceCheck === 'candidate-path';
+    const resolvedPaths = new Map();
     let positive = [];
     const excluded = [];
     let searching = tool === 'Grep';
+    let strictCommand = null;
     if (shell) {
-      for (const command of simpleCommands(text)) {
+      if (candidateCheck) strictCommand = candidateShellCommand(text);
+      const parsedCommands = strictCommand ? [strictCommand] : simpleCommands(text);
+      for (const command of parsedCommands) {
         if (
           SEARCH_VERBS.has(path.basename(command[0])) ||
           (path.basename(command[0]) === 'git' && command[1] === 'grep')
@@ -990,7 +1584,58 @@ export function classifySkillReads(events, skills, { signatures = {}, workspace 
         namedPaths.length > 0 ||
         (output !== null && (mentionsSkill(output, skill) || (listsDirectory && outputListsName(output, skill))));
       const evidence = { tool, command: excerpt(text), paths: positive.slice(0, 20), excluded: excluded.slice(0, 20) };
-      if (shell && outputShowsBody(output, signature)) {
+      const shellRead = candidateCheck
+        ? candidateShellRead(event, strictCommand, {
+            targets: targetMap[skill],
+            workspace,
+            sourceRoot,
+            realWorkspace,
+            realSource,
+            resolvedPaths,
+          })
+        : null;
+      if (shellRead?.status === 'failed' && (named || outputShowsBody(output, signature))) {
+        noteNonCounting(skill, 'failed-read', `${line} (failed-read: command failed or exited nonzero)`, {
+          ...evidence,
+          basis: 'failed-read',
+          detail: 'command failed or exited nonzero',
+        });
+        continue;
+      }
+      if (candidateCheck) {
+        if (shellRead.status === 'attributed') {
+          if (shellRead.targets.some((target) => outputMatchesFullFile(output, target.canonicalPath))) {
+            note(skill, 'body', `${line} (body in output)`, { ...evidence, basis: 'output-signature' });
+          } else if (output !== null) {
+            note(skill, 'partial', `${line} (output does not match the full candidate file)`, {
+              ...evidence,
+              basis: 'incomplete-output',
+              detail: 'output does not match the full candidate file',
+            });
+          } else if (named) {
+            const unread = namedPaths.some((word) => isSkillBody(word, skill));
+            note(skill, 'listing', unread ? `${line} (names SKILL.md, no output recorded)` : line, {
+              ...evidence,
+              basis: namedPaths.length ? 'argument' : 'output-path',
+            });
+          }
+          continue;
+        }
+        if (outputShowsBody(output, signature)) {
+          noteNonCounting(
+            skill,
+            'unresolved',
+            `${line} (unresolved: output matches the skill body but the command is not one read of a candidate path)`,
+            {
+              ...evidence,
+              basis: 'unresolved-path',
+              detail: 'output matches the skill body but the command is not one read of a candidate path',
+            },
+          );
+          continue;
+        }
+      }
+      if (shell && !candidateCheck && outputShowsBody(output, signature)) {
         note(skill, 'body', `${line} (body in output)`, { ...evidence, basis: 'output-signature' });
       } else if (searchesSkillsDirectory) {
         note(skill, 'partial', `${line} (search over the skills directory, output not recorded)`, {
@@ -1015,17 +1660,22 @@ export function classifySkillReads(events, skills, { signatures = {}, workspace 
   return reads;
 }
 
-/** Created, modified and deleted files of the workspace against the fixture copied into it. */
+/**
+ * Created, modified and deleted files of the workspace against the fixture
+ * copied into it, matching own entries only so a file named like an
+ * `Object.prototype` member (`__proto__`, `constructor`) is never mistaken for
+ * a fixture file.
+ */
 export function fileChanges(workspace, fixtureManifest) {
   const after = manifestOf(workspace, { skip: WORKSPACE_SKIP });
   const created = [];
   const modified = [];
   const deleted = [];
   for (const relative of Object.keys(after)) {
-    if (!(relative in fixtureManifest)) created.push(relative);
+    if (!Object.hasOwn(fixtureManifest, relative)) created.push(relative);
     else if (after[relative].sha256 !== fixtureManifest[relative].sha256) modified.push(relative);
   }
-  for (const relative of Object.keys(fixtureManifest)) if (!(relative in after)) deleted.push(relative);
+  for (const relative of Object.keys(fixtureManifest)) if (!Object.hasOwn(after, relative)) deleted.push(relative);
   return { created: created.sort(), modified: modified.sort(), deleted: deleted.sort() };
 }
 
@@ -1411,6 +2061,7 @@ function evaluate(caseDef, { exit, files, reads, sourceReads = {}, workspace = n
         nonCounting.some((entry) => entry.result === 'foreign') && 'foreign copy named',
         nonCounting.some((entry) => entry.result === 'escaping') && 'escaping link',
         nonCounting.some((entry) => entry.result === 'unresolved') && 'unresolved path',
+        nonCounting.some((entry) => entry.result === 'source-drift') && 'source drift',
       ]
         .filter(Boolean)
         .join(', ') || 'not mentioned';
@@ -1442,6 +2093,7 @@ function evaluate(caseDef, { exit, files, reads, sourceReads = {}, workspace = n
         nonCounting.some((entry) => entry.result === 'foreign') && 'foreign copy named',
         nonCounting.some((entry) => entry.result === 'escaping') && 'escaping link',
         nonCounting.some((entry) => entry.result === 'unresolved') && 'unresolved path',
+        nonCounting.some((entry) => entry.result === 'source-drift') && 'source drift',
       ]
         .filter(Boolean)
         .join(', ') || 'not mentioned';
@@ -1524,16 +2176,180 @@ function evaluate(caseDef, { exit, files, reads, sourceReads = {}, workspace = n
 }
 
 /**
+ * The part of absolute link text `linkText` after `root` and a `/`, as raw text
+ * with no segment normalized away ('' for the root itself), or null when the
+ * text does not start with `root`.
+ */
+function rawSuffixWithin(root, linkText) {
+  // Windows resolves parent segments lexically and readlink uses native separators.
+  if (process.platform === 'win32') {
+    root = root.replaceAll('\\', '/');
+    linkText = path.normalize(linkText).replaceAll('\\', '/');
+  }
+  if (linkText === root) return '';
+  return linkText.startsWith(`${root}/`) ? linkText.slice(root.length + 1) : null;
+}
+
+/** True for the marker launch passes when the run's `source-manifest.json` failed validation. */
+function invalidManifest(sourceManifest) {
+  return typeof sourceManifest?.invalid === 'string';
+}
+
+/**
+ * Why the materialized file at `relative` no longer matches the run's
+ * recorded `source-manifest.json`, or null when it still does. Walks
+ * `relative` component by component from `sourceRoot` (with a 40-hop symlink
+ * limit): every traversed symbolic link must match its recorded `{ link }`
+ * entry and stay within `sourceRoot` (an absolute target keeps its raw
+ * segments after the root, so a `..` following a linked directory resolves
+ * as the filesystem resolves it), the final entry must be a regular file
+ * whose resolved relative path matches its recorded SHA-256, and its
+ * canonical path must equal the canonical path of `relative` itself.
+ */
+function sourceDrift(sourceRoot, sourceManifest, relative, realSource = undefined, driftCache = null) {
+  if (driftCache?.has(relative)) return driftCache.get(relative);
+  const compute = () => {
+    const realRoot = realSource !== undefined ? realSource : safeCanonical(sourceRoot);
+    if (realRoot === null) return `${relative} cannot be checked because the source root does not resolve`;
+    const lexRoot = path.resolve(sourceRoot);
+    const current = [];
+    const queue = relative.split('/');
+    let hops = 0;
+    try {
+      while (queue.length > 0) {
+        const segment = queue.shift();
+        if (segment === '' || segment === '.') continue;
+        if (segment === '..') {
+          if (current.length === 0) return `${relative} resolves outside the source`;
+          current.pop();
+          continue;
+        }
+        current.push(segment);
+        const stepRel = current.join('/');
+        const stepPath = path.join(realRoot, ...current);
+        const stat = fs.lstatSync(stepPath);
+        if (stat.isSymbolicLink()) {
+          hops += 1;
+          if (hops > 40) return `${relative} exceeds symbolic link depth while checking source-manifest.json`;
+          const recorded = Object.hasOwn(sourceManifest, stepRel) ? sourceManifest[stepRel] : undefined;
+          if (!recorded || recorded.link === undefined) {
+            return `${stepRel} is a symbolic link not recorded as a link in source-manifest.json`;
+          }
+          const linkText = fs.readlinkSync(stepPath);
+          if (linkText !== recorded.link) {
+            return `${stepRel} no longer links where source-manifest.json records`;
+          }
+          current.pop();
+          if (path.isAbsolute(linkText)) {
+            // Strip the root as raw text, keeping every later segment (a `..` after a linked
+            // directory included) for the walk to resolve in order, as the filesystem does.
+            const insideRel = rawSuffixWithin(realRoot, linkText) ?? rawSuffixWithin(lexRoot, linkText);
+            if (insideRel === null) return `${stepRel} links outside the source`;
+            current.length = 0;
+            if (insideRel) queue.unshift(...insideRel.split('/'));
+          } else {
+            queue.unshift(...linkText.split(path.sep));
+          }
+          continue;
+        }
+        if (queue.length > 0 && !stat.isDirectory()) {
+          return `${stepRel} is not a directory along ${relative}`;
+        }
+      }
+      const checked = current.join('/');
+      if (!checked) return `${relative} does not resolve to a file in source-manifest.json`;
+      const bytesFile = path.join(realRoot, ...current);
+      const finalStat = fs.lstatSync(bytesFile);
+      if (!finalStat.isFile()) {
+        return `${checked} is not a regular file as recorded in source-manifest.json`;
+      }
+      // The walked file must be the very file a reader of `relative` opens.
+      const walkedReal = safeCanonical(bytesFile);
+      const openedReal = safeCanonical(path.join(sourceRoot, ...relative.split('/')));
+      if (walkedReal === null || openedReal === null || walkedReal !== openedReal) {
+        return `${relative} does not resolve to the file source-manifest.json verifies at ${checked}`;
+      }
+      const recorded = Object.hasOwn(sourceManifest, checked) ? sourceManifest[checked] : undefined;
+      if (!recorded || recorded.sha256 === undefined) {
+        return checked === relative
+          ? `${relative} is not in the run's source-manifest.json`
+          : `${relative} links to ${checked}, which source-manifest.json does not list as a file`;
+      }
+      if (sha256(fs.readFileSync(bytesFile)) === recorded.sha256) return null;
+      return checked === relative
+        ? `${relative} differs from its SHA-256 in source-manifest.json`
+        : `${relative} links to ${checked}, which differs from its SHA-256 in source-manifest.json`;
+    } catch (error) {
+      return `${relative} cannot be read to check it against source-manifest.json: ${error.code ?? error.message}`;
+    }
+  };
+  const outcome = compute();
+  if (driftCache) driftCache.set(relative, outcome);
+  return outcome;
+}
+
+/** Drift detail for a read's own compared source-relative dependencies, or null when all verify. */
+function driftForDependencies(relatives, sourceRoot, sourceManifest, realSource = undefined, driftCache = null) {
+  if (!sourceManifest) return null;
+  if (invalidManifest(sourceManifest)) return `the run's source-manifest.json is invalid: ${sourceManifest.invalid}`;
+  const unique = [...new Set(relatives)];
+  const details = unique
+    .map((relative) => sourceDrift(sourceRoot, sourceManifest, relative, realSource, driftCache))
+    .filter(Boolean);
+  return details.length > 0 ? details.join('; ') : null;
+}
+
+/**
+ * Withhold body credit from a skill read whose compared file (`relatives`) no
+ * longer matches the run's recorded source, recording the drift as
+ * non-counting `source-drift` evidence. A read that named none of them is
+ * left as it is.
+ */
+function refuseDriftedBody(entry, relatives, sourceRoot, sourceManifest, realSource = undefined, driftCache = null) {
+  if (!entry || (!entry.body && entry.evidence.length === 0)) return;
+  const detail = driftForDependencies(relatives, sourceRoot, sourceManifest, realSource, driftCache);
+  if (detail === null) return;
+  entry.body = false;
+  pushCapped(entry.how, `source-drift: ${detail}`, !entry.how.some(isDriftLine));
+  pushCapped(
+    entry.evidence,
+    { basis: 'source-drift', detail, result: 'source-drift' },
+    !entry.evidence.some(isDriftEvidence),
+  );
+}
+
+const DETAIL_CAP = 20;
+
+/**
+ * Append `item` while `list` is below the 20-entry cap; `firstDrift` lets the
+ * first source-drift record take one slot past it (at most 21), so a full
+ * record still shows why body credit was withheld.
+ */
+function pushCapped(list, item, firstDrift = false) {
+  if (list.length < DETAIL_CAP || (firstDrift && list.length === DETAIL_CAP)) list.push(item);
+}
+
+const isDriftLine = (line) => typeof line === 'string' && line.startsWith('source-drift:');
+const isDriftEvidence = (entry) => entry?.result === 'source-drift';
+
+/**
  * Inspect an attempt. `events` are the engine adapter's normalized trace
  * events; `finalReply` is the reply text or null; `exit` is the attempt's
  * exit record; `signatures` are the installed skills' SKILL.md signatures;
  * `sourceRoot` is the materialized source, from which the signatures of the
  * case's `sourceReads` files and their declared skill-local aliases are
  * taken (without it, no output can establish such a read and no alias is
- * known). The final reply's claimed artifacts are matched against the
- * workspace and recorded as `claimedArtifacts` (null without a reply).
- * Returns the inspection, including the verdict on the deterministic
- * expectations: `pass`, `fail` or `premise-not-met`.
+ * known); `sourceManifest` is the validated `files` map from the run's
+ * `source-manifest.json` (verifying each crediting read's own compared files
+ * against their recorded SHA-256 or resolved symlink target), an explicit
+ * invalid-manifest marker `{ invalid: '<reason>' }` passed by persisted-run
+ * callers when `source-manifest.json` failed validation (withholding body
+ * credit as `source-drift` while retaining the inspection record), or `null`
+ * for standalone unit-test calls without a persisted run manifest. The final
+ * reply's claimed artifacts are matched against the workspace and recorded as
+ * `claimedArtifacts` (null without a reply). Returns the inspection, including
+ * the verdict on the deterministic expectations: `pass`, `fail` or
+ * `premise-not-met`.
  */
 export function inspectAttempt({
   caseDef,
@@ -1546,19 +2362,31 @@ export function inspectAttempt({
   effective,
   signatures = {},
   sourceRoot = null,
+  sourceManifest = null,
   now = Date.now,
 }) {
   const files = fileChanges(workspace, fixtureManifest);
-  const reads = classifySkillReads(events, skills, { signatures, workspace, sourceRoot });
+  const realWorkspace = workspace ? safeCanonical(workspace) : null;
+  const realSource = sourceRoot ? safeCanonical(sourceRoot) : null;
+  const reads = classifySkillReads(events, skills, { signatures, workspace, sourceRoot, realWorkspace, realSource });
   const sourcePaths = Object.keys(caseDef.deterministic.sourceReads ?? {});
   const fileSignatures = sourceSignatures(sourceRoot, sourcePaths);
   const aliases = sourceAliases(sourceRoot, sourcePaths);
+  const driftCache = new Map();
   const sourceReads = classifySourceReads(events, sourcePaths, {
     signatures: fileSignatures,
     aliases,
     workspace,
     sourceRoot,
+    realWorkspace,
+    realSource,
+    sourceManifest,
+    driftCache,
   });
+  if (sourceManifest) {
+    for (const skill of skills)
+      refuseDriftedBody(reads[skill], [`skills/${skill}/SKILL.md`], sourceRoot, sourceManifest, realSource, driftCache);
+  }
   const claimed = finalReply === null ? null : claimedArtifacts(finalReply, { files, workspace, fixtureManifest });
   const checks = evaluate(caseDef, { exit, files, reads, sourceReads, workspace, claimed });
   const premiseFailed = checks.some((check) => check.kind === 'premise' && !check.pass);

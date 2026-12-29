@@ -8,8 +8,8 @@
       "name": "peer",
       "source": {
         "source": "archive",
-        "url": "https://github.com/corrabora/peer-skills-and-workflows/releases/download/v0.2.0/peer-v0.2.0.zip",
-        "sha256": "d18ff5e706055a216c2a90a173fff0164ff5e473bd54c5bd103479c771cacd16"
+        "url": "https://github.com/corrobora-io/peer-skills-and-workflows/releases/download/v0.3.0/peer-v0.3.0.zip",
+        "sha256": "d4a1f92369d5599f02176f30d64153cce4a9933a02eaeb342c3f48f9aaeb7479"
       }
     }
   ]

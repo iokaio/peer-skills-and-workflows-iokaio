@@ -1,22 +1,20 @@
-// The one scan for a member name that a JSON object repeats, shared by the
-// evidence metadata reader and the quality-configuration reader. `JSON.parse`
-// keeps only the last of repeated members, so the text itself is read.
+// Checks of raw JSON text for what `JSON.parse` hides: it keeps only the last
+// of repeated members and rounds numbers, so their spelling is lost. Every
+// check takes text already known to be one valid JSON value.
+
+const NUMBER = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 
 /**
- * The first member name that one object of `text` repeats, as
- * `{ name, position, path }`, or null when none does. `name` is the decoded
- * name, so `"path"` and `"\u0070ath"` are one member; `position` is the index of
- * the repeated name's opening quote; `path` holds the decoded steps from the
- * root to the repeated member: names for objects and indexes for arrays.
- *
- * `text` must already be known to be one valid JSON value. One linear pass
- * tracks the open containers and whether a string is in a member-name
- * position, with an explicit stack, so nesting of any depth is scanned
- * without recursion.
+ * One linear pass over `text` with an explicit stack, so nesting of any depth
+ * is read without recursion. It calls `onName(name, position, open)` at each
+ * member name, decoded, with the index of its opening quote, and
+ * `onNumber(source, open)` at each number, as written. `open` holds one
+ * `{ names, step }` per open container, outermost first: `step` is the current
+ * member name or array index, and `names` is null for an array and otherwise a
+ * set, empty at first, in which `onName` can keep the object's names. The first
+ * result other than undefined ends the pass and is returned.
  */
-export function repeatedMember(text) {
-  // One entry per open container: the names an object has seen and its current
-  // step, or no names and the current index for an array.
+function scan(text, { onName, onNumber }) {
   const open = [];
   let expectName = false;
   for (let index = 0; index < text.length; index += 1) {
@@ -25,13 +23,11 @@ export function repeatedMember(text) {
       let end = index + 1;
       while (text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
       if (expectName) {
-        const container = open.at(-1);
         const name = JSON.parse(text.slice(index, end + 1));
-        if (container.names.has(name))
-          return { name, position: index, path: [...open.slice(0, -1).map((outer) => outer.step), name] };
-        container.names.add(name);
-        container.step = name;
+        open.at(-1).step = name;
         expectName = false;
+        const result = onName?.(name, index, open);
+        if (result !== undefined) return result;
       }
       index = end;
     } else if (char === '{') {
@@ -46,7 +42,50 @@ export function repeatedMember(text) {
       const container = open.at(-1);
       if (container.names) expectName = true;
       else container.step += 1;
+    } else if (onNumber && (char === '-' || (char >= '0' && char <= '9'))) {
+      NUMBER.lastIndex = index;
+      const [source] = NUMBER.exec(text);
+      const result = onNumber(source, open);
+      if (result !== undefined) return result;
+      index += source.length - 1;
     }
   }
-  return null;
+  return undefined;
+}
+
+/**
+ * The first member name that one object of `text` repeats, as
+ * `{ name, position, path }`, or null when none does. `name` is the decoded
+ * name, so `"path"` and `"\u0070ath"` are one member; `position` is the index of
+ * the repeated name's opening quote; `path` holds the decoded steps from the
+ * root to the repeated member: names for objects and indexes for arrays.
+ */
+export function repeatedMember(text) {
+  const onName = (name, position, open) => {
+    const { names } = open.at(-1);
+    if (names.has(name)) return { name, position, path: open.map(({ step }) => step) };
+    names.add(name);
+    return undefined;
+  };
+  return scan(text, { onName }) ?? null;
+}
+
+/**
+ * The number at the member path `names`, exactly as `text` writes it, or
+ * undefined when that member is missing or is not a number. `names` are decoded
+ * names from the root, each a member of an object. `text` must repeat no member.
+ */
+export function numberSource(text, names) {
+  const onNumber = (source, open) =>
+    open.length === names.length && names.every((name, depth) => open[depth].step === name) ? source : undefined;
+  return scan(text, { onNumber });
+}
+
+/**
+ * Whether `text` writes every number as `JSON.stringify` would. `1.0`, `1e2`,
+ * `-0` and `1.0000000000000001` are not canonical.
+ */
+export function hasCanonicalNumbers(text) {
+  const onNumber = (source) => (source === String(Number(source)) ? undefined : false);
+  return scan(text, { onNumber }) ?? true;
 }

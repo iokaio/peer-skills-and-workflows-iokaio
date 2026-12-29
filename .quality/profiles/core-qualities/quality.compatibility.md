@@ -1,6 +1,6 @@
 # Compatibility
 
-Authority: `quality:corrabora/core-qualities/compatibility`
+Authority: `quality:corrobora/core-qualities/compatibility`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ The subject coexists with neighbors and exchanges versioned information with ind
 
 **Co-existence.** The subject shares infrastructure without exclusive assumptions or unbounded interference with neighboring workloads.
 
-- Stable identifier: `quality:corrabora/core-qualities/compatibility#CO1`
+- Stable identifier: `quality:corrobora/core-qualities/compatibility#CO1`
 - Applicability: always considered
 - Scenario prompts:
   - Run beside a representative neighbor under shared resource limits.
@@ -24,7 +24,7 @@ The subject coexists with neighbors and exchanges versioned information with ind
 
 **Interoperability.** Every exchange surface has a specified, versioned contract sufficient for an independent implementation, and observed bytes and behavior conform to it.
 
-- Stable identifier: `quality:corrabora/core-qualities/compatibility#CO2`
+- Stable identifier: `quality:corrobora/core-qualities/compatibility#CO2`
 - Applicability: `fact:portable/serialized-boundary-change` is present
 - Scenario prompts:
   - Exchange valid, boundary, and invalid messages with an independently implemented peer.
@@ -36,7 +36,7 @@ The subject coexists with neighbors and exchanges versioned information with ind
 
 **Version tolerance.** Supported adjacent protocol and schema versions interoperate across the stated upgrade window, with an explicit policy for unknown valid fields and version-breaking changes.
 
-- Stable identifier: `quality:corrabora/core-qualities/compatibility#CO3`
+- Stable identifier: `quality:corrobora/core-qualities/compatibility#CO3`
 - Applicability: `fact:portable/selected-format` is present
 - Scenario prompts:
   - Exercise every supported version pair during upgrade and rollback conditions where promised.

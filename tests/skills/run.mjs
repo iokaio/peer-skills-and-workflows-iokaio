@@ -12,6 +12,10 @@
 //        [--replicates <n>] (--source-tree <tree-ish> [--repo <checkout>] | --source-dir <dir>)
 //        --run-dir <dir outside every checkout> [--case <id>]... [--timeout-seconds <n>]
 //        [--executable <engine>=<path>]... [--suites-root <dir>] [--dry-run]
+//   node tests/skills/run.mjs run --suite <name> --engine copilot --model <id> [--effort <level>]
+//        [--replicates <n>] (--source-tree <tree-ish> [--repo <checkout>] | --source-dir <dir>)
+//        --run-dir <dir outside every checkout> [--case <id>]... [--timeout-seconds <n>]
+//        [--executable <engine>=<path>]... [--suites-root <dir>] [--dry-run]
 //   node tests/skills/run.mjs retry --run-dir <dir> --cell <case>/<engine>/<replicate>
 //        [--cooldown-seconds <n>] [--executable <engine>=<path>]...
 //   node tests/skills/run.mjs inspect --run-dir <dir> [--cell <case>/<engine>/<replicate>]... [--suite <dir|tree-ish> [--repo <checkout>]]
@@ -29,17 +33,19 @@
 //
 // Standing defaults for Claude and Codex models and effort, plus replicates,
 // timeout and the retry policy, come from tests/skills/defaults.json. Opt-in
-// engines without a defaults.json entry (such as `antigravity`) require an
+// engines without a defaults.json entry (`antigravity`, `copilot`) require an
 // explicit `--model <id>`, and `--effort <level>` unless the engine adapter
-// allows omitting it: `antigravity` does, and then runs without `--effort`,
-// which its effort-less models (such as `gemini-pro-orchestrator`) need. An
-// omitted effort is recorded as null and shown as `engine-default`.
+// allows omitting it: both `antigravity` and `copilot` allow omitting it and
+// then run without an effort flag (omitting `--effort` for Antigravity, which
+// its effort-less models such as `gemini-pro-orchestrator` need, and omitting
+// `--reasoning-effort` for Copilot). An omitted effort is recorded as null and
+// shown as `engine-default`.
 // `--verbosity` has no default:
 // omitted, the engine runs at its own default and the run records
 // `engine-default`; given, it is Claude Code's output style name (passed as
 // `--settings '{"outputStyle":"<value>"}'`) or Codex's `model_verbosity` level
 // (`low`, `medium`, `high`, passed as `-c model_verbosity="<value>"`);
-// `antigravity` accepts no `--verbosity`. Every paid run is explicit: nothing
+// `antigravity` and `copilot` accept no `--verbosity`. Every paid run is explicit: nothing
 // here runs under `node --test` or `node tools/verify.mjs`.
 
 import path from 'node:path';
@@ -169,9 +175,11 @@ try {
         break;
       }
       const records = executeRun(plan, { out });
+      const behavioral = records.filter((record) => record.status === 'behavioral');
+      const diagnostic = records.filter((record) => record.status === 'diagnostic-only');
       const transport = records.filter((record) => record.status === 'transport-failure');
       out.info(
-        `${records.length} attempts; ${records.length - transport.length} behavioral, ${transport.length} transport failures${plan.skipped.length ? `; ${plan.skipped.length} earlier attempts kept` : ''}; run at ${plan.runDir}`,
+        `${records.length} attempts; ${behavioral.length} behavioral,${diagnostic.length ? ` ${diagnostic.length} diagnostic-only,` : ''} ${transport.length} transport failures${plan.skipped.length ? `; ${plan.skipped.length} earlier attempts kept` : ''}; run at ${plan.runDir}`,
       );
       if (transport.length) {
         out.info(
@@ -219,7 +227,7 @@ try {
           (outcome.before.verdict !== outcome.after.verdict || outcome.before.status !== outcome.after.status),
       );
       out.info(
-        `${outcomes.length} attempts reinspected, ${changed.length} verdicts changed, ${failed.length} not reinspected; run at ${runDir}`,
+        `${outcomes.length - failed.length} attempts reinspected, ${changed.length} verdicts changed, ${failed.length} not reinspected; run at ${runDir}`,
       );
       if (failed.length) process.exitCode = 1;
       break;

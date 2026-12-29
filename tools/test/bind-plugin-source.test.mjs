@@ -17,10 +17,13 @@ after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 const PLUGIN_FILES = [
   'hooks/claude.json',
   'hooks/codex.json',
+  'hooks/copilot.json',
   '.claude-plugin/plugin.json',
   '.codex-plugin/plugin.json',
   '.claude-plugin/archive-reference.json',
   '.agents/plugins/marketplace.json',
+  '.github/plugin/plugin.json',
+  '.github/plugin/marketplace.json',
 ];
 
 test('hook and native manifest edits change the workflow source identity of an installed copy', () => {
@@ -33,6 +36,25 @@ test('hook and native manifest edits change the workflow source identity of an i
     fs.appendFileSync(path.join(copy, file), '\n');
     assert.notEqual(workflowSourceIdentity(copy).digest, before, `${file} is part of the workflow source identity`);
   }
+});
+
+test('installed payload without root marketplace catalogs keeps a valid workflow source identity', () => {
+  const copy = path.join(scratch, 'installed-payload-no-catalog');
+  fs.cpSync(path.join(packageRoot, 'plugins', 'peer'), copy, {
+    recursive: true,
+    filter: (source) => path.basename(source) !== 'node_modules',
+  });
+  assert.equal(fs.existsSync(path.join(copy, '.github/plugin/marketplace.json')), false);
+  const identity = workflowSourceIdentity(copy);
+  assert.match(identity.digest, /^sha256:/);
+  assert.equal(identity.head, null);
+  assert.equal(identity.dirty, null);
+  fs.appendFileSync(path.join(copy, 'hooks/copilot.json'), '\n');
+  assert.notEqual(
+    workflowSourceIdentity(copy).digest,
+    identity.digest,
+    'hooks/copilot.json edit must change installed payload identity',
+  );
 });
 
 test('source inspection preserves the Git index of a stat-dirty installed package', () => {

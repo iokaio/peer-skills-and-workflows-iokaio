@@ -8,8 +8,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { repeatedMember } from '../../../tools/lib/json-members.mjs';
 import { canonical, canonicalLocation, isWithin } from '../../../tools/lib/paths.mjs';
-import { digestOfManifest, isoNow, manifestOf, ordinal, packageRoot, readJson, writeJson } from './common.mjs';
+import { digestOfDirectories, isoNow, ordinal, packageRoot, readJson, writeJson } from './common.mjs';
+import { parseRecord, RUN_FORMAT, RUN_FORMAT_VERSION, RUN_RECOVERY, validateRunRecord } from './run-format.mjs';
 import {
   ENGINE_DEFAULT_VERBOSITY,
   ENGINES,
@@ -21,16 +23,19 @@ import {
 } from './engines.mjs';
 import {
   directoryDigest,
+  createSourceLister,
   git,
   materializeDirectory,
   materializeTree,
   resolveTree,
   sourceIdentity,
+  verifySourceSnapshot,
 } from './materialize.mjs';
 import { loadSuite } from './suite.mjs';
-import { planAttempt, readAttempt, runAttempt } from './attempt.mjs';
+import { memberPath } from './trace-lines.mjs';
+import { ATTEMPT_STATUSES, assertAttemptStatus, planAttempt, readAttempt, runAttempt } from './attempt.mjs';
 
-export const RUN_FORMAT = 'agent-workflow/skill-suite-run';
+export { ATTEMPT_STATUSES, assertAttemptStatus, RUN_FORMAT, RUN_FORMAT_VERSION, RUN_RECOVERY, validateRunRecord };
 
 function syncSleep(ms) {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -52,7 +57,18 @@ export function resolveRunDir(runDir, { repo = null } = {}) {
       );
   }
   const runFile = path.join(location, 'run.json');
-  if (fs.existsSync(runFile)) return { location, existing: readJson(runFile) };
+  if (fs.existsSync(runFile)) {
+    const text = fs.readFileSync(runFile, 'utf8');
+    const record = parseRecord(text, runFile);
+    // JSON.parse keeps only the last of repeated members, so a repeated
+    // discriminator could mask an unsupported format or version.
+    const repeated = repeatedMember(text);
+    if (repeated !== null)
+      throw new Error(
+        `${runFile} repeats member '${repeated.name}' at ${memberPath(repeated.path)}, so its run format is ambiguous; ${RUN_RECOVERY}`,
+      );
+    return { location, existing: validateRunRecord(record, location) };
+  }
   if (fs.existsSync(location) && fs.readdirSync(location).length > 0) {
     throw new Error(`run directory ${location} exists and is not empty, and holds no run.json; choose a new directory`);
   }
@@ -157,7 +173,6 @@ export function planRun({
   const { location, existing } = resolveRunDir(runDir, { repo: resolvedSource.repo ?? resolvedSource.dir });
   const sourceRoot = path.join(location, 'source');
   if (existing) {
-    if (existing.format !== RUN_FORMAT) throw new Error(`${location} holds a run of unknown format ${existing.format}`);
     if (existing.suite.name !== suite.name || existing.suite.hash !== suite.hash) {
       throw new Error(
         `run ${location} was created for suite ${existing.suite.name} at hash ${existing.suite.hash}; the suite now loads as ${suite.name} at ${suite.hash}. A changed suite needs a new run directory`,
@@ -174,7 +189,6 @@ export function planRun({
     ) {
       throw new Error(`run ${location} pins a different source; a changed directory needs a new run directory`);
     }
-    verifyRetainedSource(sourceRoot, existing.source);
     // A run created before the verbosity dimension existed ran at the engine default.
     const recordedVerbosity = existing.verbosity?.requested ?? ENGINE_DEFAULT_VERBOSITY;
     if (recordedVerbosity !== verbosityRecord.requested) {
@@ -182,16 +196,22 @@ export function planRun({
         `run ${location} was created at verbosity ${recordedVerbosity}; a different verbosity (${verbosityRecord.requested}) needs a new run directory`,
       );
     }
+    verifySourceSnapshot(location, existing.source);
   }
   const sessionInstruction = planSessionInstruction(settings.engine, sourceRoot, resolvedSource, existing);
+  // A fresh run's adapters see the source as it will be materialized.
+  const preMaterializeLister = existing
+    ? null
+    : createSourceLister(resolvedSource.kind === 'directory' ? { ...resolvedSource, preview: true } : resolvedSource);
   const cells = [];
   const skipped = [];
   for (const caseDef of selected) {
     for (let replicate = 1; replicate <= replicates; replicate += 1) {
       const cell = `${caseDef.id}/${settings.engine}/${ordinal(replicate)}`;
       const attemptDir = path.join(location, 'attempts', caseDef.id, settings.engine, ordinal(replicate));
-      const recorded = readAttempt(attemptDir);
-      if (recorded) {
+      const existingAttempts = cellAttempts(attemptDir);
+      if (existingAttempts.length > 0) {
+        const recorded = existingAttempts[0];
         // A completed attempt is never rerun; an interrupted run resumes past it.
         skipped.push({ caseDef, replicate, attemptDir, status: recorded.status, verdict: recorded.verdict });
         continue;
@@ -214,6 +234,7 @@ export function planRun({
           executables,
           sessionInstruction,
           prompt: caseDef.prompt,
+          sourceLister: preMaterializeLister,
         }),
       });
     }
@@ -298,23 +319,21 @@ export function describePlan(plan) {
   };
 }
 
-function verifyRetainedSource(root, source) {
-  if (digestOfManifest(manifestOf(root)) !== source.digest)
-    throw new Error(
-      `the retained source at ${root} no longer matches its recorded digest; the run directory was altered`,
-    );
-}
-
 function createRun(plan, now) {
   fs.mkdirSync(plan.runDir, { recursive: true });
-  let manifest;
-  if (plan.source.kind === 'tree') manifest = materializeTree(plan.source.repo, plan.source.tree, plan.sourceRoot);
-  else manifest = materializeDirectory(plan.source.dir, plan.sourceRoot);
+  const { manifest, directories } =
+    plan.source.kind === 'tree'
+      ? materializeTree(plan.source.repo, plan.source.tree, plan.sourceRoot)
+      : materializeDirectory(plan.source.dir, plan.sourceRoot);
   const identity = sourceIdentity(manifest, plan.source.tree);
   if (plan.source.kind === 'directory' && plan.source.digest !== identity.digest)
     throw new Error(
       `source differs from the one planned at ${plan.source.dir}; the source changed between planning and running`,
     );
+  // Directory-only changes (an empty .github/skills, say) leave the file
+  // digest alone but can change what an adapter grants, so run.json alone
+  // also records the layout; source-manifest.json keeps its files only.
+  const directoriesDigest = digestOfDirectories(directories);
   writeJson(path.join(plan.runDir, 'source-manifest.json'), { ...identity, files: manifest });
   // The instruction as the materialized tree carries it, for every engine
   // the run will hold; each Codex attempt's command.json records what it
@@ -327,7 +346,7 @@ function createRun(plan, now) {
   });
   const record = {
     format: RUN_FORMAT,
-    version: 1,
+    version: RUN_FORMAT_VERSION,
     created: isoNow(now),
     suite: {
       name: plan.suite.name,
@@ -342,6 +361,7 @@ function createRun(plan, now) {
       treeish: plan.source.treeish ?? null,
       dir: plan.source.dir ?? null,
       ...identity,
+      directoriesDigest,
     },
     skills: plan.suite.skills,
     codexSessionInstruction: { ...codexInstruction, appliesTo: 'codex' },
@@ -407,13 +427,38 @@ export function executeRun(plan, { out = console, now = Date.now, spawn } = {}) 
       ...(spawn ? { spawn } : {}),
       identity,
       sessionInstruction,
+      // An adapter's `sourcePlan` is what it derived from the source when
+      // this cell was planned; the materialized source must yield the same one.
+      expectedSourcePlan: cell.plan.sourcePlan,
     });
     out.info?.(
       `  ${record.status}${record.reason ? `: ${record.reason}` : ''}${record.verdict ? `; deterministic ${record.verdict}` : ''} (${record.exit.seconds}s)`,
     );
     records.push(record);
+    // An attempt can write into the shared source/ (through a workspace skill
+    // link or a granted directory); every later attempt would then run on
+    // changed bytes under the recorded digest, so the run stops here.
+    verifyAfterAttempt(
+      plan.runDir,
+      run.source,
+      `${cell.caseDef.id}/${plan.settings.engine}/${ordinal(cell.replicate)}`,
+    );
   }
   return records;
+}
+
+/**
+ * Verify the run's source snapshot after a launched attempt, stopping the
+ * command when it changed. The stop names the attempt and gives only the
+ * preserve-and-rerun recovery: the change happened during execution, so
+ * restoring source/ would let a report certify attempts that ran on changed
+ * bytes.
+ */
+function verifyAfterAttempt(runDir, source, attempt) {
+  verifySourceSnapshot(runDir, source, {
+    context: `stopped after attempt ${attempt}, whose records are kept, because the run's source snapshot changed during execution`,
+    allowCompare: false,
+  });
 }
 
 /** The attempts of one cell in order: the original, then its retries. */
@@ -438,11 +483,17 @@ export function cellAttempts(cellDir) {
 export function retryEligibility(cellDir, maxPerCell) {
   const attempts = cellAttempts(cellDir);
   if (attempts.length === 0) return { eligible: false, reason: `no attempt at ${cellDir}` };
+  for (const attempt of attempts) assertAttemptStatus(attempt.status, `${cellDir}/${attempt.id}`);
   const latest = attempts.at(-1);
   if (latest.status === 'behavioral')
     return {
       eligible: false,
       reason: `latest attempt ${latest.id} produced a behavioral reply (${latest.verdict}); behavioral results are never rerun`,
+    };
+  if (latest.status === 'diagnostic-only')
+    return {
+      eligible: false,
+      reason: `latest attempt ${latest.id} is diagnostic-only (${latest.reason ?? 'isolation ineligible'}); only transport failures are retried, so fix the isolation cause and rerun the case in a new cell or run`,
     };
   const retries = attempts.length - 1;
   if (retries >= maxPerCell)
@@ -481,10 +532,10 @@ export function retryCell({
   if (!eligibility.eligible)
     throw new Error(`cell ${cell} is not eligible for a transport retry: ${eligibility.reason}`);
   const original = eligibility.attempts[0];
-  verifyRetainedSource(path.join(location, 'source'), existing.source);
   const suite = loadSuite(existing.suite.name, path.join(location, 'suites'));
   if (suite.hash !== existing.suite.hash)
     throw new Error(`the run's suite snapshot no longer matches its recorded hash; the run directory was altered`);
+  verifySourceSnapshot(location, existing.source);
   const caseDef = suite.cases.find((candidate) => candidate.id === caseId);
   // An attempt recorded before the verbosity dimension existed ran at the engine default.
   const requestedVerbosity =
@@ -526,5 +577,6 @@ export function retryCell({
   out.info?.(
     `  ${record.status}${record.reason ? `: ${record.reason}` : ''}${record.verdict ? `; deterministic ${record.verdict}` : ''} (${record.exit.seconds}s)`,
   );
+  verifyAfterAttempt(location, existing.source, `${cell}/${path.basename(eligibility.next)}`);
   return record;
 }

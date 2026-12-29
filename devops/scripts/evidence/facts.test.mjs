@@ -109,27 +109,40 @@ test(
 );
 
 // A probe answers only with a clean exit and a first line of output; any other
-// answer is recorded as unavailable with its reason, never as a version.
-for (const { label, body, reason } of [
+// answer is recorded as unavailable with its reason, never as a version. Git's
+// answer is supplied, so neither case waits for a process to finish.
+for (const { label, gitAnswer, reason } of [
   {
     label: 'a tool that exits non-zero after printing text',
-    body: "echo 'git version 9.9.9'; echo 'broken install' >&2; exit 1",
+    gitAnswer: { status: 1, stdout: 'git version 9.9.9\n', stderr: 'broken install\n' },
     reason: 'exited 1: broken install',
   },
-  { label: 'a tool that exits zero printing nothing', body: 'exit 0', reason: 'printed no version' },
+  {
+    label: 'a tool that exits zero printing nothing',
+    gitAnswer: { status: 0, stdout: '', stderr: '' },
+    reason: 'printed no version',
+  },
 ]) {
-  test(
-    `${label} is recorded as null with its reason`,
-    { skip: process.platform === 'win32' ? 'a stand-in shell script is not an executable on Windows' : false },
-    (t) => {
-      // The limit guards a hang, not a slow run: on a heavily loaded machine the
-      // first run of a new script can take longer than the production limit.
-      const { environment, unavailable } = environmentFacts({ PATH: standIn(t, body) }, { probeTimeout: 120_000 });
+  test(`${label} is recorded as null with its reason`, (t) => {
+    const childProcess = createRequire(import.meta.url)('node:child_process');
+    const gitCalls = [];
+    const spawn = t.mock.method(childProcess, 'spawnSync', (command, args) => {
+      if (command !== 'git') return { status: 0, stdout: '10.9.9\n', stderr: '' };
+      gitCalls.push([command, args]);
+      return gitAnswer;
+    });
+    try {
+      syncBuiltinESMExports();
+      const { environment, unavailable } = environmentFacts({});
+      assert.deepEqual(gitCalls, [['git', ['--version']]]);
       assert.equal(environment.git, null);
       assert.deepEqual(
         unavailable.find(({ fact }) => fact === 'git'),
         { fact: 'git', reason },
       );
-    },
-  );
+    } finally {
+      spawn.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
 }

@@ -1,6 +1,6 @@
 # Semantic Naming
 
-Authority: `mechanics:corrabora/software-engineering/semantic-naming`
+Authority: `mechanics:corrobora/software-engineering/semantic-naming`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ Portable naming obligations that keep declarations, operations, concepts, contex
 
 **Declarations state what values are.** A declaration names what its value is at the declaration's abstraction level.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/semantic-naming#SN1`
+- Stable identifier: `mechanics:corrobora/software-engineering/semantic-naming#SN1`
 - Applicability: always considered
 - Scenario prompts:
   - Read a declaration without its implementation detail and identify the represented concept.
@@ -24,7 +24,7 @@ Portable naming obligations that keep declarations, operations, concepts, contex
 
 **Operations state effects or answers.** An operation's name states its full observable effect or the answer it returns.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/semantic-naming#SN2`
+- Stable identifier: `mechanics:corrobora/software-engineering/semantic-naming#SN2`
 - Applicability: always considered
 - Scenario prompts:
   - Invoke an operation and compare every observable result with the promise made by its name.
@@ -36,7 +36,7 @@ Portable naming obligations that keep declarations, operations, concepts, contex
 
 **One term per concept.** One established term denotes one concept, and one concept uses one term within its declared scope.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/semantic-naming#SN3`
+- Stable identifier: `mechanics:corrobora/software-engineering/semantic-naming#SN3`
 - Applicability: always considered
 - Scenario prompts:
   - Trace one concept across its consumers and verify the term stays stable and unambiguous.
@@ -48,7 +48,7 @@ Portable naming obligations that keep declarations, operations, concepts, contex
 
 **Meaning changes rename.** When an identifier's meaning changes, the identifier is renamed in the same change.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/semantic-naming#SN4`
+- Stable identifier: `mechanics:corrobora/software-engineering/semantic-naming#SN4`
 - Applicability: always considered
 - Scenario prompts:
   - Follow a changed concept through every touched use and confirm its name still states its meaning.
@@ -60,7 +60,7 @@ Portable naming obligations that keep declarations, operations, concepts, contex
 
 **Established domain vocabulary.** Identifiers use deliberately established domain vocabulary instead of local synonyms.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/semantic-naming#SN5`
+- Stable identifier: `mechanics:corrobora/software-engineering/semantic-naming#SN5`
 - Applicability: always considered
 - Scenario prompts:
   - Navigate between two consumers of the same concept and observe the same established term.
@@ -72,7 +72,7 @@ Portable naming obligations that keep declarations, operations, concepts, contex
 
 **Context matches travel distance.** A name carries enough qualifying context to remain unambiguous across the distance it travels.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/semantic-naming#SN6`
+- Stable identifier: `mechanics:corrobora/software-engineering/semantic-naming#SN6`
 - Applicability: always considered
 - Scenario prompts:
   - Move from a name's declaration to its farthest consumer and verify its meaning remains clear.
@@ -84,7 +84,7 @@ Portable naming obligations that keep declarations, operations, concepts, contex
 
 **Constants name roles.** A constant names the semantic role of its value rather than restating the value itself.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/semantic-naming#SN7`
+- Stable identifier: `mechanics:corrobora/software-engineering/semantic-naming#SN7`
 - Applicability: always considered
 - Scenario prompts:
   - Change a constant's value without changing its role and verify the name remains accurate.
@@ -96,7 +96,7 @@ Portable naming obligations that keep declarations, operations, concepts, contex
 
 **Foreign names stay at translation boundaries.** Externally imposed names are preserved only at their translation boundary and are translated to the subject's established vocabulary inside it.
 
-- Stable identifier: `mechanics:corrabora/software-engineering/semantic-naming#SN8`
+- Stable identifier: `mechanics:corrobora/software-engineering/semantic-naming#SN8`
 - Applicability: always considered
 - Scenario prompts:
   - Carry an externally named value through ingress and verify foreign vocabulary does not spread past translation.

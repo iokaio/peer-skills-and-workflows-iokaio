@@ -1,0 +1,5 @@
+{
+  "name": "peer",
+  "description": "Peer skills and orchestrated workflows for GitHub Copilot CLI",
+  "hooks": "./hooks/copilot.json"
+}

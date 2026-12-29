@@ -51,6 +51,9 @@ function fixture(t) {
 test('Orca setup fails closed, previews, backs up the previous installation and migrates', (t) => {
   const { old, shared, claude, settings, home, setup, installOld, log } = fixture(t);
   installOld();
+  const copilotHooks = path.join(home, '.copilot', 'hooks');
+  const orcaHook = path.join(copilotHooks, 'orca.json');
+  write(orcaHook, '{}');
   const agents = ['codex', 'claude', 'antigravity', 'copilot', 'grok'].map((id) => ({ id }));
   const ids = [
     'gpt-6.3-astra',
@@ -90,6 +93,8 @@ test('Orca setup fails closed, previews, backs up the previous installation and 
   const before = fs.readFileSync(settings, 'utf8');
   assert.equal(setup(call), 0);
   assert.equal(writes, 1);
+  assert.equal(fs.readFileSync(orcaHook, 'utf8'), '{}');
+  assert.ok(fs.existsSync(path.join(copilotHooks, 'peer-successor.json')));
   const backup = path.join(base, fs.readdirSync(base)[0]);
   const manifest = JSON.parse(fs.readFileSync(path.join(backup, 'manifest.json')));
   assert.equal(fs.readFileSync(path.join(backup, manifest.files[settings]), 'utf8'), before);

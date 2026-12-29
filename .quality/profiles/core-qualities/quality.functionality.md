@@ -1,6 +1,6 @@
 # Functionality
 
-Authority: `quality:corrabora/core-qualities/functionality`
+Authority: `quality:corrobora/core-qualities/functionality`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ The subject does the right things, does them correctly, and does all of them wit
 
 **Completeness.** Every behavior promised by the governing need or contract is delivered, including every admitted branch, parameter, case, and documented surface.
 
-- Stable identifier: `quality:corrabora/core-qualities/functionality#FN1`
+- Stable identifier: `quality:corrobora/core-qualities/functionality#FN1`
 - Applicability: always considered
 - Scenario prompts:
   - Enumerate promised behaviors and critical journeys, then exercise every named obligation.
@@ -24,7 +24,7 @@ The subject does the right things, does them correctly, and does all of them wit
 
 **Correctness.** For every admitted input, including boundary, empty, maximal, reordered, concurrent, and error inputs where relevant, behavior produces the specified observable result.
 
-- Stable identifier: `quality:corrabora/core-qualities/functionality#FN2`
+- Stable identifier: `quality:corrobora/core-qualities/functionality#FN2`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise input classes, boundaries, failures, and permitted orderings against exact postconditions.
@@ -36,7 +36,7 @@ The subject does the right things, does them correctly, and does all of them wit
 
 **Appropriateness.** The delivered functions fit the actual need without missing steps that force workarounds or speculative surface without a named need.
 
-- Stable identifier: `quality:corrabora/core-qualities/functionality#FN3`
+- Stable identifier: `quality:corrobora/core-qualities/functionality#FN3`
 - Applicability: always considered
 - Scenario prompts:
   - Name the actor, goal, supported surface, and any workaround required to complete the goal.

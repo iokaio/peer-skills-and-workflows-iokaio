@@ -28,7 +28,8 @@ authorized work; they neither weaken a project requirement nor become one for
 other developers. Worker profiles remain execution settings, separate from
 quality-profiles ([ORCA.md](ORCA.md#configuration)).
 
-No adoption step adds root `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` instructions, a
+No adoption step adds root `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or
+`.github/copilot-instructions.md` instructions, a
 contribution policy, CI integration, a tracked binding page, a shared ignore
 edit or the removal of repository or personal skills. Tracked quality
 configuration and extensions change only through their own authorized
@@ -648,7 +649,7 @@ between it and the operator's requested workflow is reported for resolution,
 not hidden by a local override. Workers load this package's skills from the
 resolved workflow source, so no repository or personal skill needs retiring;
 the installer leaves foreign entries intact
-([README](../README.md#install)). If a naming collision prevents reliable
+([installation guide](../docs/installation.md#linked-checkout)). If a naming collision prevents reliable
 invocation, resolve it in the operator's personal setup or report that
 blocker; engine discovery precedence is not guessed and team configuration is
 not changed. Neither adoption nor review asks coworkers to use these skills.

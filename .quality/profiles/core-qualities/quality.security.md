@@ -1,6 +1,6 @@
 # Security
 
-Authority: `quality:corrabora/core-qualities/security`
+Authority: `quality:corrobora/core-qualities/security`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ Information and operations are protected so authorized identities alone may read
 
 **Confidentiality.** Information is readable only by authorized principals and does not leak through responses, timing, caches, diagnostics, or auxiliary surfaces.
 
-- Stable identifier: `quality:corrabora/core-qualities/security#SE1`
+- Stable identifier: `quality:corrobora/core-qualities/security#SE1`
 - Applicability: `fact:portable/sensitive-data-handling` is present
 - Scenario prompts:
   - Exercise authorized and unauthorized actor classes across every relevant read and side channel.
@@ -24,7 +24,7 @@ Information and operations are protected so authorized identities alone may read
 
 **Integrity.** State changes only through authorized, validated paths, with external input validated before reliance and tampering detectable where the trust model requires it.
 
-- Stable identifier: `quality:corrabora/core-qualities/security#SE2`
+- Stable identifier: `quality:corrobora/core-qualities/security#SE2`
 - Applicability: `fact:portable/trust-boundary-crossing` is present
 - Scenario prompts:
   - Attempt authorized, unauthorized, malformed, replayed, and tampered mutations at each trust boundary.
@@ -36,7 +36,7 @@ Information and operations are protected so authorized identities alone may read
 
 **Accountability and auditability.** Every consequential action is attributable to a specific principal with enough structured evidence to reconstruct who acted, what occurred, when, and under which authority.
 
-- Stable identifier: `quality:corrabora/core-qualities/security#SE3`
+- Stable identifier: `quality:corrobora/core-qualities/security#SE3`
 - Applicability: always considered
 - Scenario prompts:
   - Perform consequential actions and later reconstruct them without ambient memory.
@@ -48,7 +48,7 @@ Information and operations are protected so authorized identities alone may read
 
 **Authenticity and non-repudiation.** Identities are verified at the point of reliance, and dispute-relevant actions retain durable proof binding the actor to the act.
 
-- Stable identifier: `quality:corrabora/core-qualities/security#SE4`
+- Stable identifier: `quality:corrobora/core-qualities/security#SE4`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise identity claims at reliance points and later dispute representative consequential acts.
@@ -60,7 +60,7 @@ Information and operations are protected so authorized identities alone may read
 
 **Resistance.** External input is distrusted by default, work before verification is bounded, abuse opportunities are rate-limited where needed, and exposed attack surface is deliberately minimal.
 
-- Stable identifier: `quality:corrabora/core-qualities/security#SE5`
+- Stable identifier: `quality:corrobora/core-qualities/security#SE5`
 - Applicability: always considered
 - Scenario prompts:
   - Apply hostile, malformed, amplified, concurrent, and over-rate inputs at and beyond stated bounds.

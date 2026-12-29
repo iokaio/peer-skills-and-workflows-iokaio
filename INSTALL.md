@@ -9,7 +9,10 @@ Use separate profiles or a separate OS account if you need isolation.
 Codex and Claude Code use links. On Windows the installer uses the local
 `plugins/peer` package for Antigravity because its CLI can skip junctions.
 On other hosts Antigravity defaults to links. Use one mode per engine.
-Copilot and Grok use the shared Codex skills and get no successor hooks.
+Copilot and Grok use the shared Codex skills by default. An explicit `COPILOT_HOME`
+selects a separate skill directory. Setup manages Copilot successor hooks in
+`hooks/peer-successor.json` under the Copilot home and preserves other hook files.
+Grok gets no successor hooks.
 
 ## Start here
 

@@ -1,7 +1,7 @@
 # Code placement for ES modules and packages
 
 **Status: adopted.** The
-[repository README](../../README.md#quality-for-this-repository) and
+[development guide](../development.md#quality-for-this-repository) and
 [local quality selection](README.md#code-placement) select these repository
 requirements. Adoption establishes the obligations; it does not establish that
 current code complies with them.

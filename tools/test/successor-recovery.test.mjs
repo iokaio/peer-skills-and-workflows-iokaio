@@ -415,10 +415,10 @@ test('late-discovered successor stays fenced until a new explicit disposition an
   unchanged(f, () => update(f.root, f.next, 'accept', { nonce: fresh.transfer.nonce }, f.host), /cancelled successor/);
 });
 
-test('cancelled hook restores the resumption action without granting task work', () => {
+test('cancelled hook restores the resumption action without granting task work', async () => {
   const f = fixture();
   run(f, 'cancel-transfer', record(f, 'cancel-transfer'));
-  const output = hook(
+  const output = await hook(
     f.old.engine,
     { hook_event_name: 'SessionStart', session_id: f.old.session },
     { host: f.host, skill: '/skill' },

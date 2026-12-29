@@ -1,10 +1,14 @@
 # Peer skills and workflows
 
 This is iokaio's fork of [Peer skills and workflows](https://github.com/corrobora-io/peer-skills-and-workflows).
-It provides shared skills for Claude Code, Codex and Antigravity, with Node.js
+It provides shared skills for Claude Code, Codex, Copilot CLI and Antigravity, with Node.js
 tools and Orca workflows. Follow [INSTALL.md](INSTALL.md)
 or the [Orca ADE instructions](docs/orca-ade.md) to install from this checkout
 and replace a Corrabora installation.
+
+This fork integrates upstream v0.3.0. See the [skill guide](docs/skills.md),
+[workflows](docs/workflows.md), [development guide](docs/development.md) and
+[agentic development guide](docs/agentic-development.md).
 
 ## Language skills
 

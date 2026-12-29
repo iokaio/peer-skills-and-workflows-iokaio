@@ -29,6 +29,7 @@ function makeFixture(name) {
     '.agents/plugins/marketplace.json',
     '.antigravity-plugin/archive-reference.json',
     '.claude-plugin/archive-reference.json',
+    '.github/plugin/marketplace.json',
   ]) {
     const dest = path.join(dir, catalog);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -143,7 +144,7 @@ test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with c
   const bootstrap = sink();
   const legacyClaude = JSON.stringify({
     name: 'peer',
-    owner: { name: 'Corrabora' },
+    owner: { name: 'Corrobora' },
     plugins: [{ name: 'peer', source: './plugins/peer' }],
   });
   const okBootstrap = checkReleasePr({
@@ -248,7 +249,7 @@ test('checkReleasePr covers bootstrap, unchanged pins, rejected URL reuse with c
   });
   const baseAtV02Claude = JSON.stringify({
     name: 'peer',
-    owner: { name: 'Corrabora' },
+    owner: { name: 'Corrobora' },
     plugins: [{ name: 'peer', source: { source: 'archive', url: archiveReleaseUrl('0.2.0'), sha256: 'e'.repeat(64) } }],
   });
   const olderConflictGit = (args) => {
@@ -378,7 +379,7 @@ test('checkReleaseState handles present, absent, lookup-failed, matching-tag rec
   const expectedSha = 'a'.repeat(40);
   const otherSha = 'b'.repeat(40);
   const tagObjSha = 'c'.repeat(40);
-  const repo = 'corrabora/peer-skills-and-workflows';
+  const repo = 'corrobora-io/peer-skills-and-workflows';
 
   // 1. Present release -> clean published no-op.
   const present = sink();

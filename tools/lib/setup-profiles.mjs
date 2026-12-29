@@ -107,7 +107,10 @@ export function claudeCache(dir, out) {
 }
 
 export function reviewerScopes(host) {
-  return ['copilot', 'grok'].map((engine) => ({ engine, dir: path.join(host.home, '.' + engine, 'skills') }));
+  return (host.env.COPILOT_HOME ? ['grok'] : ['copilot', 'grok']).map((engine) => ({
+    engine,
+    dir: path.join(host.home, '.' + engine, 'skills'),
+  }));
 }
 
 export function reviewerLinks(host, replaceFrom, out) {

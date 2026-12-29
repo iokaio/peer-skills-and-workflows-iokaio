@@ -33,10 +33,25 @@ function selectedCapture(t) {
       advisory: true,
     },
   ];
-  return {
-    ...captureEvidence({ root: fixture.root, registry, out: path.join(fixture.outer, 'captures'), env: fixture.env }),
+  const capture = captureEvidence({
+    root: fixture.root,
     registry,
-  };
+    out: path.join(fixture.outer, 'captures'),
+    env: fixture.env,
+  });
+  // A fixture check that failed is reported here with its cause, not later as
+  // an unexpected validation finding.
+  assert.deepEqual(
+    capture.record.outcomes.map(({ name, outcome, status, signal, error = null }) => ({
+      name,
+      outcome,
+      status,
+      signal,
+      error,
+    })),
+    registry.map(({ name }) => ({ name, outcome: 'passed', status: 0, signal: null, error: null })),
+  );
+  return { ...capture, registry };
 }
 
 test('capture declares its complete literal selection with a digest portable across checkout locations', (t) => {

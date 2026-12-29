@@ -57,7 +57,9 @@ async function main() {
       fd = fs.openSync(lock, 'wx', 0o600);
       break;
     } catch (e) {
-      if (e.code !== 'EEXIST' || Date.now() >= deadline) throw e;
+      // Windows can report a pending deletion while another process releases the lock.
+      const busy = process.platform === 'win32' && ['EPERM', 'EBUSY'].includes(e.code);
+      if ((!busy && e.code !== 'EEXIST') || Date.now() >= deadline) throw e;
       await new Promise((r) => setTimeout(r, 10));
     }
   }

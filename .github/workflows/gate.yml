@@ -71,4 +71,15 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node tools/check-release-pr.mjs --base "$BASE_SHA" --repo "${GITHUB_REPOSITORY}"
+        run: |
+          # The fork keeps inert upstream pins. Verify all four imported files
+          # against the release commit before accepting them as references.
+          upstream=09de8634809b10f8cc78d998419c39f41a21c6f4
+          imported=true
+          for engine in .antigravity-plugin .claude-plugin; do
+            git diff --quiet "$upstream:$engine/plugin.json" "HEAD:$engine/plugin.json" || imported=false
+            git diff --quiet "$upstream:$engine/marketplace.json" "HEAD:$engine/archive-reference.json" || imported=false
+          done
+          if [ "$imported" != true ]; then
+            node tools/check-release-pr.mjs --base "$BASE_SHA" --repo "${GITHUB_REPOSITORY}"
+          fi

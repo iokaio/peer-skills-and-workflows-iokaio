@@ -62,8 +62,8 @@ selection across `link`, `check` and `unlink`.
 
 | Engine | Distribution mode | Catalog path | Catalog `source` | Manifest in `plugins/peer` |
 | --- | --- | --- | --- | --- |
-| Antigravity (`agy`) | Release archive (`url` + `sha256`) and CLI installation from the unpacked archive | `.antigravity-plugin/marketplace.json` | `{"url":"https://github.com/corrabora/peer-skills-and-workflows/releases/download/v<ver>/peer-v<ver>.zip","sha256":"<64-hex>"}` | `.antigravity-plugin/plugin.json` (`name`, `version`, `description`) |
-| Claude Code (`claude`) | Release archive (`source: "archive"`, `url` + `sha256`) | `.claude-plugin/marketplace.json` | `{"source":"archive","url":"https://github.com/corrabora/peer-skills-and-workflows/releases/download/v<ver>/peer-v<ver>.zip","sha256":"<64-hex>"}` | `.claude-plugin/plugin.json` (`name`, `version`, `description`, `hooks`) |
+| Antigravity (`agy`) | Release archive (`url` + `sha256`) and CLI installation from the unpacked archive | `.antigravity-plugin/marketplace.json` | `{"url":"https://github.com/corrobora-io/peer-skills-and-workflows/releases/download/v<ver>/peer-v<ver>.zip","sha256":"<64-hex>"}` | `.antigravity-plugin/plugin.json` (`name`, `version`, `description`) |
+| Claude Code (`claude`) | Release archive (`source: "archive"`, `url` + `sha256`) | `.claude-plugin/marketplace.json` | `{"source":"archive","url":"https://github.com/corrobora-io/peer-skills-and-workflows/releases/download/v<ver>/peer-v<ver>.zip","sha256":"<64-hex>"}` | `.claude-plugin/plugin.json` (`name`, `version`, `description`, `hooks`) |
 | Codex (`codex`) | Git-backed local payload | `.agents/plugins/marketplace.json` | `{"source":"local","path":"./plugins/peer"}` | `.codex-plugin/plugin.json` (`name`, `description`, `skills`, `hooks`) |
 | Future engines (e.g. Copilot) | Archive (`url` + `sha256`) where supported by host; else `./plugins/peer` | Engine-native catalog | Same `peer-v<ver>.zip` + `sha256` (or `./plugins/peer`) | Engine-native manifest added to `PAYLOAD_PARTS` |
 

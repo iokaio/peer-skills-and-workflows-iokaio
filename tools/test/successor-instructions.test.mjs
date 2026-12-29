@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
-import { locateLog } from '../lib/succession.mjs';
+import { ENGINES, locateLog } from '../lib/succession.mjs';
 import { currentSession, initialize, readChain, titles, update } from '../lib/successor.mjs';
 import {
   captureSources,
@@ -1036,4 +1036,36 @@ test('antigravity: contradictory root identity refuses capture and preserves the
   assert.deepEqual(chain.instructionSource, beforePointer);
   assert.equal(fs.readFileSync(chain.instructionSource.file, 'utf8'), beforeBytes);
   assert.equal(readSources(chain).packet.segments[0].entries.length, 2);
+});
+
+test('capture refuses an engine it cannot parse, on any input and in a stored segment', (t) => {
+  // An engine whose sessions can be observed but whose instructions have no parser.
+  const engine = 'observer-only';
+  ENGINES.push(engine);
+  t.after(() => ENGINES.splice(ENGINES.indexOf(engine), 1));
+
+  const f = fixture('claude');
+  const s = capture(f);
+  for (const [label, bytes] of [
+    ['recorded', fs.readFileSync(f.caller.log)],
+    ['empty', Buffer.alloc(0)],
+    ['blank', Buffer.from('\n  \n')],
+  ]) {
+    assert.throws(
+      () => sourceMessages({ ...f.caller, engine }, bytes, 1),
+      /no instruction capture for engine observer-only/,
+      `${label} input`,
+    );
+  }
+
+  const { packet } = readSources(s);
+  packet.segments[0].engine = engine;
+  const bytes = Buffer.from(JSON.stringify(packet));
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const file = path.join(s.root, 'instructions', `${sha256}.json`);
+  fs.writeFileSync(file, bytes);
+  assert.throws(
+    () => readSources({ ...s, owner: { ...s.owner, engine } }, { file, sha256, bytes: bytes.length }),
+    /invalid source segment/,
+  );
 });

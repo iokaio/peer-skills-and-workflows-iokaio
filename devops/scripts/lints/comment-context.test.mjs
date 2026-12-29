@@ -4,6 +4,7 @@ import { LINT_INSTALL } from '../../../tools/lib/lint.mjs';
 import { MissingDependencyError } from '../../../tools/lib/yaml.mjs';
 import { spawnLimited } from '../test-spawn.mjs';
 import { MARKDOWN, SLASH, TOML, YAML, commentLines } from './comment-context.mjs';
+import { countReads } from './count-reads.mjs';
 import { collectTranscriptRefs } from './no-transcript-refs.mjs';
 import { throwingExport, unresolvableModules } from './test-modules.mjs';
 
@@ -526,43 +527,101 @@ test('CRLF line ends give the same comments as LF, and a lone CR starts no new l
   }
 });
 
-// One long line, such as minified content, is read in time linear in its
-// length. The line holds a division or a quote every few characters, so a
-// reader that re-read the whole prefix at each would take time growing with
-// the square of the line's length. The test bounds that growth, not a
-// duration, so a slow or loaded machine does not fail it: a line four times
-// as long must take less than ten times as long, the best of three readings
-// of each, where a quadratic reader takes about sixteen times as long. Below
-// a few milliseconds the timer and the collector decide, so the shorter
-// time counts as at least that much.
-test('one very long line is read in linear time by the slash and YAML readers', () => {
-  const floor = 5;
-  const best = (read) => {
-    let fastest = Infinity;
-    for (let run = 0; run < 3; run++) {
-      const started = performance.now();
-      read();
-      fastest = Math.min(fastest, performance.now() - started);
-    }
-    return fastest;
-  };
-  // Each reader's shorter line takes well above the floor, so the ratio is measured.
-  for (const [syntax, repeats, line] of [
-    [SLASH, 25_000, (count) => `x = a${' / b'.repeat(count)}; // tail`],
-    [YAML, 500_000, (count) => `key: a${"'b".repeat(count)} # tail`],
+// One long line, such as minified content, takes work linear in its length.
+// The line holds a division or a quote every few characters, so a reader that
+// re-read the whole prefix at each would do work growing with the square of the
+// line's length. The test counts the text reads `countReads` observes, not
+// time, so the machine's load cannot change the result: a line four times as
+// long must take less than five times the reads, where a quadratic reader takes
+// about sixteen times as many. The last two loops show that the count exposes
+// quadratic prefix-slicing and repeated-search readers.
+test('one very long line is read with linear work by the slash and YAML readers', () => {
+  const growth = (read, text, repeats) =>
+    countReads(() => read(text(4 * repeats))) / countReads(() => read(text(repeats)));
+  for (const [syntax, repeats, mark, line] of [
+    [SLASH, 25_000, '/', (count) => `x = a${' / b'.repeat(count)}; // tail`],
+    [YAML, 500_000, "'", (count) => `key: a${"'b".repeat(count)} # tail`],
   ]) {
-    const short = line(repeats);
-    const long = line(4 * repeats);
-    for (const text of [short, long]) {
+    for (const text of [line(repeats), line(4 * repeats)]) {
       assert.deepEqual(Object.fromEntries(commentLines(text, syntax).lines), { 0: [C('tail', false, true)] }, syntax);
     }
-    const shortTime = best(() => commentLines(short, syntax));
-    const longTime = best(() => commentLines(long, syntax));
+    const reader = growth((text) => commentLines(text, syntax), line, repeats);
+    assert.ok(reader > 3 && reader < 5, `${syntax}: four times the line took ${reader.toFixed(2)} times the reads`);
+
+    const rereadsPrefixes = (text) => {
+      for (let at = text.indexOf(mark); at !== -1; at = text.indexOf(mark, at + 1))
+        commentLines(text.slice(0, at), syntax);
+    };
+    const quadratic = growth(rereadsPrefixes, line, 50);
+    assert.ok(quadratic > 10, `${syntax}: rereading every prefix took only ${quadratic.toFixed(2)} times the reads`);
+
+    const searchesBack = (text) => {
+      for (let at = text.indexOf(mark); at !== -1; at = text.indexOf(mark, at + 1)) text.lastIndexOf('\n', at);
+    };
+    const searched = growth(searchesBack, line, 50);
     assert.ok(
-      longTime < 10 * Math.max(shortTime, floor),
-      `${syntax}: ${short.length} characters took ${Math.round(shortTime)} ms, ${long.length} took ${Math.round(longTime)} ms`,
+      searched > 10,
+      `${syntax}: searching back at every mark took only ${searched.toFixed(2)} times the reads`,
     );
   }
+});
+
+// A call counts the characters it examines or returns, and never less than one.
+test('countReads weighs each string method by the text it reads', () => {
+  const text = 'abcabc';
+  for (const [method, args, expected] of [
+    ['indexOf', ['c'], 3],
+    ['indexOf', ['c', 3], 3],
+    ['indexOf', ['a', NaN], 1],
+    ['indexOf', ['z'], 6],
+    ['indexOf', ['z', -5], 6],
+    ['indexOf', ['z', 99], 1],
+    ['indexOf', [''], 1],
+    ['includes', ['c'], 3],
+    ['includes', ['z', 2], 4],
+    ['lastIndexOf', ['c'], 1],
+    ['lastIndexOf', ['a'], 3],
+    ['lastIndexOf', ['z'], 6],
+    ['lastIndexOf', ['z', NaN], 6],
+    ['lastIndexOf', ['z', 2], 3],
+    ['lastIndexOf', ['z', -1], 1],
+    ['lastIndexOf', ['abc'], 3],
+    ['lastIndexOf', ['abcabcd'], 1],
+    ['lastIndexOf', [''], 1],
+    ['split', ['b'], 6],
+    ['slice', [1, 4], 3],
+    ['slice', [2, 2], 1],
+    ['substring', [0, 0], 1],
+    ['charAt', [9], 1],
+    ['charCodeAt', [0], 1],
+  ])
+    assert.equal(
+      countReads(() => text[method](...args)),
+      expected,
+      `${method}(${args.map((arg) => JSON.stringify(arg)).join(', ')})`,
+    );
+  assert.equal(
+    countReads(() => ''.split('')),
+    1,
+    'an empty text still counts',
+  );
+});
+
+test('countReads restores every string method when the work throws', () => {
+  const methods = () =>
+    Object.getOwnPropertyNames(String.prototype).map((name) => [
+      name,
+      Object.getOwnPropertyDescriptor(String.prototype, name),
+    ]);
+  const before = methods();
+  assert.throws(
+    () =>
+      countReads(() => {
+        throw new Error('planted failure');
+      }),
+    /planted failure/,
+  );
+  assert.deepEqual(methods(), before);
 });
 
 // A reader that fails, here by exhausting the call stack on deep nesting,

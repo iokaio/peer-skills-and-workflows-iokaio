@@ -1,10 +1,10 @@
 {
-  "profileId": "profile:corrabora/software-engineering",
+  "profileId": "profile:corrobora/software-engineering",
   "version": "1.0.0",
   "inherits": [],
   "requires": [
     {
-      "profileId": "profile:corrabora/core-qualities",
+      "profileId": "profile:corrobora/core-qualities",
       "versionRequirement": "=1.0.0"
     }
   ],

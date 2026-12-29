@@ -15,6 +15,21 @@ const read = (relative) => {
   assert.ok(fs.existsSync(file), `Git package requires ${relative}`);
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 };
+const copyPackageFixture = (prefix) => {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  try {
+    for (const part of ['.antigravity-plugin', '.claude-plugin', '.agents', '.github/plugin', 'plugins']) {
+      fs.cpSync(path.join(root, part), path.join(copy, part), {
+        recursive: true,
+        filter: (source) => path.basename(source) !== 'node_modules',
+      });
+    }
+  } catch (error) {
+    fs.rmSync(copy, { recursive: true, force: true });
+    throw error;
+  }
+  return copy;
+};
 
 test('root catalogs and payload follow the hybrid release-archive and Git-backed contract', () => {
   const payload = 'plugins/peer';
@@ -156,17 +171,46 @@ test('the offline gate validates the native package and rejects drift', async (t
       fs.mkdirSync(path.join(copy, 'plugins/peer/skills/stray'));
       fs.writeFileSync(path.join(copy, 'plugins/peer/skills/stray/SKILL.md'), '---\nname: stray\n---\n');
     },
+    copilotCatalogShadow: (copy) => {
+      fs.mkdirSync(path.join(copy, '.plugin'), { recursive: true });
+      fs.writeFileSync(path.join(copy, '.plugin/marketplace.json'), '{"name":"peer","plugins":[]}');
+    },
+    copilotManifestShadow: (copy) => {
+      fs.mkdirSync(path.join(copy, 'plugins/peer/.plugin'), { recursive: true });
+      fs.writeFileSync(path.join(copy, 'plugins/peer/.plugin/plugin.json'), '{"name":"peer"}');
+    },
+    copilotMisplacedCatalog: (copy) => {
+      fs.copyFileSync(
+        path.join(copy, '.github/plugin/marketplace.json'),
+        path.join(copy, 'plugins/peer/.github/plugin/marketplace.json'),
+      );
+    },
+    copilotCatalogVersion: edit('.github/plugin/marketplace.json', (v) => {
+      v.plugins[0].version = '1.0.0';
+    }),
+    copilotCatalogSource: edit('.github/plugin/marketplace.json', (v) => {
+      v.plugins[0].source = './';
+    }),
+    copilotManifestVersion: edit('plugins/peer/.github/plugin/plugin.json', (v) => {
+      v.version = '1.0.0';
+    }),
+    copilotMissingHooks: edit('plugins/peer/.github/plugin/plugin.json', (v) => {
+      delete v.hooks;
+    }),
+    copilotRedirectedHooks: edit('plugins/peer/.github/plugin/plugin.json', (v) => {
+      v.hooks = './hooks/claude.json';
+    }),
+    copilotActiveHook: (copy) => {
+      fs.writeFileSync(
+        path.join(copy, 'plugins/peer/hooks/copilot.json'),
+        JSON.stringify({ version: 1, hooks: { sessionStart: [{ type: 'command', bash: 'echo hi' }] } }),
+      );
+    },
   };
   for (const [name, mutate] of Object.entries(mutations)) {
     await t.test(name, async () => {
-      const copy = fs.mkdtempSync(path.join(os.tmpdir(), `peer-package-${name}-`));
+      const copy = copyPackageFixture(`peer-package-${name}-`);
       try {
-        for (const part of ['.antigravity-plugin', '.claude-plugin', '.agents', 'plugins']) {
-          fs.cpSync(path.join(root, part), path.join(copy, part), {
-            recursive: true,
-            filter: (source) => path.basename(source) !== 'node_modules',
-          });
-        }
         errors.length = 0;
         assert.equal(
           checkPluginPackage({ sourceRoot: copy, out }),
@@ -189,5 +233,184 @@ test('the offline gate validates the native package and rejects drift', async (t
         fs.rmSync(`${copy}-hooks`, { recursive: true, force: true });
       }
     });
+  }
+});
+
+test('Copilot Git-backed marketplace catalog and payload manifest follow the unversioned contract', async () => {
+  const catalogPath = '.github/plugin/marketplace.json';
+  const sourceManifestPath = '.github/plugin/plugin.json';
+  const payloadManifestPath = 'plugins/peer/.github/plugin/plugin.json';
+
+  const catalog = read(catalogPath);
+  assert.deepEqual(Object.keys(catalog).sort(), ['name', 'owner', 'plugins']);
+  assert.equal(catalog.name, 'peer');
+  assert.deepEqual(Object.keys(catalog.owner), ['name']);
+  assert.equal(typeof catalog.owner.name, 'string');
+  assert.notEqual(catalog.owner.name.trim(), '');
+  assert.equal(catalog.plugins.length, 1);
+  assert.deepEqual(Object.keys(catalog.plugins[0]).sort(), ['name', 'source']);
+  assert.equal(catalog.plugins[0].name, 'peer');
+  assert.equal(catalog.plugins[0].source, './plugins/peer');
+  assert.equal(catalog.plugins[0].version, undefined);
+
+  const sourceManifest = read(sourceManifestPath);
+  const payloadManifest = read(payloadManifestPath);
+  assert.deepEqual(payloadManifest, sourceManifest);
+  assert.deepEqual(Object.keys(payloadManifest).sort(), ['description', 'hooks', 'name']);
+  assert.equal(payloadManifest.name, 'peer');
+  assert.equal(typeof payloadManifest.description, 'string');
+  assert.notEqual(payloadManifest.description.trim(), '');
+  assert.equal(payloadManifest.version, undefined);
+  assert.equal(payloadManifest.hooks, './hooks/copilot.json');
+
+  const sourceHooks = read('hooks/copilot.json');
+  const payloadHooks = read('plugins/peer/hooks/copilot.json');
+  assert.deepEqual(payloadHooks, sourceHooks);
+  assert.equal(payloadHooks.version, 1);
+  assert.deepEqual(Object.keys(payloadHooks.hooks).sort(), ['agentStop', 'sessionStart', 'userPromptSubmitted']);
+
+  const { checkPluginPackage } = await import('../lib/plugin-package.mjs');
+  for (const target of [catalogPath, payloadManifestPath]) {
+    const copy = copyPackageFixture('peer-copilot-missing-');
+    try {
+      fs.rmSync(path.join(copy, target));
+      const errors = [];
+      const out = { info() {}, error: (line) => errors.push(line) };
+      assert.equal(checkPluginPackage({ sourceRoot: copy, out }), false, `removing ${target} must fail validation`);
+      assert.ok(
+        errors.some((line) => line.includes(target) || line.includes(path.posix.basename(target))),
+        `expected diagnostic naming ${target}, got: ${errors.join('\n')}`,
+      );
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
+  }
+});
+
+test('package validation rejects conflicting duplicate JSON members at any depth with file and member path', async () => {
+  const { checkPluginPackage } = await import('../lib/plugin-package.mjs');
+  const cases = [
+    {
+      name: 'copilot manifest duplicate hooks',
+      file: 'plugins/peer/.github/plugin/plugin.json',
+      content:
+        '{\n  "name": "peer",\n  "description": "Peer",\n  "hooks": "./hooks/claude.json",\n  "hooks": "./hooks/copilot.json"\n}\n',
+      expectedFile: '.github/plugin/plugin.json',
+      expectedPath: 'hooks',
+    },
+    {
+      name: 'copilot hook file duplicate hooks',
+      file: 'plugins/peer/hooks/copilot.json',
+      content:
+        '{\n  "version": 1,\n  "hooks": { "sessionStart": [{ "type": "command", "bash": "echo hi" }] },\n  "hooks": {}\n}\n',
+      expectedFile: 'hooks/copilot.json',
+      expectedPath: 'hooks',
+    },
+    {
+      name: 'nested duplicate member in marketplace owner',
+      file: '.github/plugin/marketplace.json',
+      content:
+        '{\n  "name": "peer",\n  "owner": { "name": "other", "name": "corrabora" },\n  "plugins": [{ "name": "peer", "source": "./plugins/peer" }]\n}\n',
+      expectedFile: '.github/plugin/marketplace.json',
+      expectedPath: 'owner.name',
+    },
+  ];
+  for (const entry of cases) {
+    const copy = copyPackageFixture('peer-dup-json-');
+    try {
+      fs.writeFileSync(path.join(copy, entry.file), entry.content);
+      const errors = [];
+      const out = { info() {}, error: (line) => errors.push(line) };
+      assert.equal(checkPluginPackage({ sourceRoot: copy, out }), false, `${entry.name} must fail validation`);
+      const text = errors.join('\n');
+      assert.equal(text.includes(entry.expectedFile), true, `diagnostic must name ${entry.expectedFile}: ${text}`);
+      assert.equal(
+        text.includes(`duplicate member ${entry.expectedPath}`),
+        true,
+        `diagnostic must name member ${entry.expectedPath}: ${text}`,
+      );
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
+  }
+});
+
+test('package validation rejects invalid UTF-8 bytes and BOM while preserving valid Unicode', async () => {
+  const { checkPluginPackage } = await import('../lib/plugin-package.mjs');
+  const target = 'plugins/peer/.github/plugin/plugin.json';
+  // 1. Invalid UTF-8 byte inside a Copilot declaration string must be refused naming the file.
+  const invalidCopy = copyPackageFixture('peer-invalid-utf8-');
+  try {
+    const invalidBytes = Buffer.concat([
+      Buffer.from('{\n  "name": "peer",\n  "description": "Peer ', 'utf8'),
+      Buffer.from([0xff]),
+      Buffer.from('",\n  "hooks": "./hooks/copilot.json"\n}\n', 'utf8'),
+    ]);
+    fs.writeFileSync(path.join(invalidCopy, target), invalidBytes);
+    const errors = [];
+    const out = { info() {}, error: (line) => errors.push(line) };
+    assert.equal(checkPluginPackage({ sourceRoot: invalidCopy, out }), false, 'invalid UTF-8 must fail validation');
+    const text = errors.join('\n');
+    assert.equal(text.includes('plugin package (plugins/peer)'), true, `diagnostic must name the payload: ${text}`);
+    assert.equal(
+      text.includes('.github/plugin/plugin.json: invalid UTF-8'),
+      true,
+      `diagnostic must name the manifest and invalid UTF-8: ${text}`,
+    );
+  } finally {
+    fs.rmSync(invalidCopy, { recursive: true, force: true });
+  }
+
+  // 2. UTF-8 BOM must still be rejected, naming the declaration path.
+  const bomCopy = copyPackageFixture('peer-bom-utf8-');
+  try {
+    const original = fs.readFileSync(path.join(bomCopy, target));
+    fs.writeFileSync(path.join(bomCopy, target), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), original]));
+    const errors = [];
+    const out = { info() {}, error: (line) => errors.push(line) };
+    assert.equal(checkPluginPackage({ sourceRoot: bomCopy, out }), false, 'UTF-8 BOM must still fail validation');
+    const text = errors.join('\n');
+    assert.equal(text.includes('plugin package (plugins/peer)'), true, `diagnostic must name the payload: ${text}`);
+    assert.equal(
+      text.includes('.github/plugin/plugin.json: invalid JSON:'),
+      true,
+      `diagnostic must name the manifest and invalid JSON: ${text}`,
+    );
+  } finally {
+    fs.rmSync(bomCopy, { recursive: true, force: true });
+  }
+
+  // 3. Incomplete JSON in a Copilot declaration must be rejected, naming the declaration path.
+  const syntaxCopy = copyPackageFixture('peer-invalid-json-');
+  try {
+    fs.writeFileSync(path.join(syntaxCopy, target), '{\n', 'utf8');
+    const errors = [];
+    const out = { info() {}, error: (line) => errors.push(line) };
+    assert.equal(checkPluginPackage({ sourceRoot: syntaxCopy, out }), false, 'incomplete JSON must fail validation');
+    const text = errors.join('\n');
+    assert.equal(text.includes('plugin package (plugins/peer)'), true, `diagnostic must name the payload: ${text}`);
+    assert.equal(
+      text.includes('.github/plugin/plugin.json: invalid JSON:'),
+      true,
+      `diagnostic must name the manifest and invalid JSON: ${text}`,
+    );
+  } finally {
+    fs.rmSync(syntaxCopy, { recursive: true, force: true });
+  }
+
+  // 4. Valid multibyte Unicode in a declaration string must pass.
+  const unicodeCopy = copyPackageFixture('peer-valid-utf8-');
+  try {
+    const unicodeJson = '{\n  "name": "peer",\n  "description": "Peer · café",\n  "hooks": "./hooks/copilot.json"\n}\n';
+    fs.writeFileSync(path.join(unicodeCopy, target), unicodeJson, 'utf8');
+    const errors = [];
+    const out = { info() {}, error: (line) => errors.push(line) };
+    assert.equal(
+      checkPluginPackage({ sourceRoot: unicodeCopy, out }),
+      true,
+      `valid Unicode must pass validation: ${errors.join('\n')}`,
+    );
+  } finally {
+    fs.rmSync(unicodeCopy, { recursive: true, force: true });
   }
 });

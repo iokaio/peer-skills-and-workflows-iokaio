@@ -8,7 +8,13 @@ import {
   antigravitySourceMessages,
   createAntigravityFullReader,
 } from './antigravity-instructions.mjs';
-import { ENGINES, establishLog, readSessionIdentity } from './succession.mjs';
+import {
+  copilotMessageClassifier,
+  establishLog,
+  isCopilotAttachmentFree,
+  isCopilotSubagent,
+  readSessionIdentity,
+} from './succession.mjs';
 
 const FORMAT = 'agent-workflow instruction sources';
 const ANTIGRAVITY_SNAPSHOT_ATTEMPTS = 3;
@@ -97,7 +103,116 @@ function claudeParent(v, records, session) {
   return v.parentUuid;
 }
 
+/**
+ * Recognizes, in log order, the queued messages by which Copilot repeats a
+ * stop hook's own reason to the model. `hookEnd(value, line)` takes each
+ * `hook.end` record and `isReminder(message, line)` each classified message.
+ *
+ * A continuation is a reminder only when its text is identical to the `reason`
+ * of an unconflicted, identifiable, successful root `agentStop` blocking hook
+ * invocation recorded after the first occurrence of the prompt the message
+ * names. Each blocking hook invocation excuses one distinct message identity,
+ * bound to its originating prompt; conflicting or unidentified root stop
+ * records excuse nothing, and another queued message with the same text,
+ * attachments, no usable identity, or a reused identity naming a different
+ * prompt is still kept. Decisions use earlier lines only, so capturing a
+ * longer log later gives the same answer.
+ */
+function copilotStopReminders() {
+  const promptLines = new Map();
+  const blocks = [];
+  const byInvocationId = new Map();
+  const byRecordId = new Map();
+  const excusedIds = new Set();
+  const trimId = (v) => (nonempty(v) ? v.trim() : null);
+
+  return {
+    hookEnd(value, line) {
+      const { id, data } = value;
+      if (isCopilotSubagent(value, data) || data?.hookType !== 'agentStop') return;
+      const invocationId = trimId(data.hookInvocationId);
+      const recordId = trimId(id);
+      if (invocationId === null && recordId === null) return;
+
+      const qualifies = data.success === true && data.output?.decision === 'block' && nonempty(data.output.reason);
+      const reason = qualifies ? data.output.reason : null;
+
+      const matched = [];
+      const fromInv = invocationId !== null ? byInvocationId.get(invocationId) : undefined;
+      const fromRec = recordId !== null ? byRecordId.get(recordId) : undefined;
+      if (fromInv) matched.push(fromInv);
+      if (fromRec && fromRec !== fromInv) matched.push(fromRec);
+
+      if (matched.length === 0) {
+        const entry = { invocationId, recordId, qualifies, reason, line, conflicted: false, excused: null };
+        blocks.push(entry);
+        if (invocationId !== null) byInvocationId.set(invocationId, entry);
+        if (recordId !== null) byRecordId.set(recordId, entry);
+        return;
+      }
+
+      const [existing] = matched;
+      const exactReplay =
+        matched.length === 1 &&
+        !existing.conflicted &&
+        existing.invocationId === invocationId &&
+        existing.recordId === recordId &&
+        existing.qualifies === qualifies &&
+        existing.reason === reason;
+      if (exactReplay) return;
+
+      for (const entry of matched) entry.conflicted = true;
+      const poisoned = {
+        invocationId,
+        recordId,
+        qualifies: false,
+        reason: null,
+        line,
+        conflicted: true,
+        excused: null,
+      };
+      if (invocationId !== null) byInvocationId.set(invocationId, poisoned);
+      if (recordId !== null) byRecordId.set(recordId, poisoned);
+    },
+    isReminder({ kind, id, messageId, originatingMessageId, data }, line) {
+      if (kind !== 'continuation') {
+        if (kind !== 'subagent' && messageId !== null && !promptLines.has(messageId)) {
+          promptLines.set(messageId, line);
+        }
+        return false;
+      }
+      if (id === null || !isCopilotAttachmentFree(data)) return false;
+      const promptLine = promptLines.get(originatingMessageId);
+      if (excusedIds.has(id)) {
+        return blocks.some(
+          (block) =>
+            !block.conflicted &&
+            block.qualifies &&
+            block.reason === data.content &&
+            block.excused?.id === id &&
+            block.excused.originatingMessageId === originatingMessageId &&
+            block.line > promptLine,
+        );
+      }
+      const block = blocks.find(
+        (v) => !v.conflicted && v.qualifies && v.excused === null && v.reason === data.content && v.line > promptLine,
+      );
+      if (!block) return false;
+      block.excused = { id, originatingMessageId };
+      excusedIds.add(id);
+      return true;
+    },
+    wasExcused: (id) => id !== null && excusedIds.has(id),
+  };
+}
+
+// Engines whose session logs `sourceMessages` can parse. Refusing
+// observation-only engines here rejects them before parsing (even on empty or
+// blank input) and keeps stored segment validation on the same owner list.
+const CAPTURE_ENGINES = ['claude', 'codex', 'antigravity', 'copilot'];
+
 export function sourceMessages(caller, bytes, fromLine, options = {}) {
+  assert(CAPTURE_ENGINES.includes(caller.engine), `no instruction capture for engine ${caller.engine}`);
   const text = bytes.toString('utf8');
   assert(Buffer.from(text).equals(bytes), 'log is not lossless UTF-8');
   const observed = readSessionIdentity(caller.engine, text, caller.log);
@@ -130,8 +245,10 @@ export function sourceMessages(caller, bytes, fromLine, options = {}) {
   const ids = new Map();
   const parents = new Map();
   const records = new Map();
+  const classifyCopilot = caller.engine === 'copilot' ? copilotMessageClassifier() : null;
+  const stopReminders = caller.engine === 'copilot' ? copilotStopReminders() : null;
   for (let i = 0; i < throughLine; i++) {
-    if (!lines[i].trim()) continue;
+    if (caller.engine !== 'copilot' && !lines[i].trim()) continue;
     const v = JSON.parse(lines[i]);
     assert(v && typeof v === 'object' && !Array.isArray(v), `invalid source record at line ${i + 1}`);
     if (caller.engine === 'claude' && nonempty(v.uuid) && v.isSidechain !== true) {
@@ -154,6 +271,12 @@ export function sourceMessages(caller, bytes, fromLine, options = {}) {
       parents.set(v.uuid, claudeParent(v, records, caller.session));
       records.set(v.uuid, v);
     }
+    // Every root message is classified, including those before the boundary,
+    // so continuations are attributed to the prompts they name.
+    const copilotMessage =
+      caller.engine === 'copilot' && v.type === 'user.message' ? classifyCopilot(v, i + 1, caller.log) : null;
+    if (stopReminders && v.type === 'hook.end') stopReminders.hookEnd(v, i + 1);
+    const isStopReminder = copilotMessage !== null && stopReminders.isReminder(copilotMessage, i + 1);
     if (i < fromLine - 1) continue;
     let content;
     let eventId;
@@ -176,7 +299,66 @@ export function sourceMessages(caller, bytes, fromLine, options = {}) {
       content = v.payload.content;
       eventId = v.payload.id;
       channel = 'user-message';
+    } else if (caller.engine === 'copilot') {
+      // Rewinding deletes the removed prompts from the log, so this marker is the
+      // only sign that instructions may be missing. A fork keeps its history.
+      if (v.type === 'session.info' && v.data?.infoType === 'rewind' && !isCopilotSubagent(v, v.data)) {
+        limitations.push({
+          line: i + 1,
+          reason:
+            'rewound conversation; removed prompts are absent from this log and active instruction history needs reconciliation',
+          entry: nonempty(v.id) ? v.id : null,
+        });
+      }
+      // Only the text as typed is operator input; transformedContent carries
+      // Copilot's additions and is never a source, even when content is absent.
+      if (!copilotMessage || ['subagent', 'memory'].includes(copilotMessage.kind) || isStopReminder) continue;
+      if (copilotMessage.kind === 'continuation') {
+        limitations.push({
+          line: i + 1,
+          reason:
+            'queued user.message naming an earlier prompt (hook continuation or operator input); origin needs reconciliation',
+          entry: copilotMessage.id,
+          originatingMessageId: copilotMessage.originatingMessageId,
+        });
+      } else if (
+        copilotMessage.queued &&
+        (copilotMessage.originatingMessageId !== null || stopReminders.wasExcused(copilotMessage.id))
+      ) {
+        limitations.push({
+          line: i + 1,
+          reason:
+            copilotMessage.originatingMessageId !== null
+              ? 'queued user.message with an unresolved originatingMessageId; origin needs reconciliation'
+              : 'queued user.message reusing an earlier stop-reminder identity without an originatingMessageId; origin needs reconciliation',
+          entry: copilotMessage.id,
+          originatingMessageId: copilotMessage.originatingMessageId,
+        });
+      }
+      const { data } = copilotMessage;
+      const attachments = !isCopilotAttachmentFree(data);
+      if (typeof data.content !== 'string') {
+        limitations.push({
+          line: i + 1,
+          reason: attachments
+            ? 'non-string user.message content with attachments; no text retained'
+            : 'non-string user.message content; no text retained',
+          entry: nonempty(v.id) ? v.id : null,
+        });
+        continue;
+      }
+      if (attachments)
+        limitations.push({
+          line: i + 1,
+          reason: 'user.message attachments without retained text',
+          entry: nonempty(v.id) ? v.id : null,
+        });
+      content = data.content;
+      // Without a usable identity, the content-digest fallback below applies.
+      eventId = copilotMessage.id;
+      channel = 'user-message';
     } else {
+      assert(caller.engine === 'claude', `no instruction capture for engine ${caller.engine}`);
       if (v.isSidechain === true || v.isMeta === true || v.isCompactSummary === true) continue;
       if (v.type === 'user') {
         content = v.message?.content;
@@ -217,6 +399,16 @@ export function sourceMessages(caller, bytes, fromLine, options = {}) {
       continue;
     }
     const lineage = {};
+    if (caller.engine === 'copilot') {
+      const provenance = (key) => (nonempty(v.data[key]) ? v.data[key] : null);
+      Object.assign(lineage, {
+        recordId: nonempty(v.id) ? v.id : null,
+        parentId: nonempty(v.parentId) ? v.parentId : null,
+        messageId: copilotMessage.messageId,
+        interactionId: provenance('interactionId'),
+        ...(copilotMessage.originatingMessageId ? { originatingMessageId: copilotMessage.originatingMessageId } : {}),
+      });
+    }
     if (caller.engine === 'claude') {
       lineage.parentId = typeof v.parentUuid === 'string' ? v.parentUuid : null;
       lineage.ancestorInstructionIds = [];
@@ -262,7 +454,7 @@ function validate(s, packet) {
   for (const [i, segment] of packet.segments.entries()) {
     assert(
       segment.generation === i + 1 &&
-        ENGINES.includes(segment.engine) &&
+        CAPTURE_ENGINES.includes(segment.engine) &&
         nonempty(segment.session) &&
         path.isAbsolute(segment.log) &&
         integer(segment.fromLine) &&

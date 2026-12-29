@@ -47,7 +47,10 @@ function pluginConflicts(host, engines, out) {
   let clean = true;
   for (const engine of INSTALL_ENGINES.filter((e) => engines.includes(e.id))) {
     const [dir] = engine.configDirs(host);
-    const plugin = path.join(dir, 'plugins', engine.id === 'antigravity' ? 'peer' : 'cache/peer/peer');
+    const plugin =
+      engine.id === 'copilot'
+        ? path.join(dir, 'installed-plugins', 'peer', 'peer')
+        : path.join(dir, 'plugins', engine.id === 'antigravity' ? 'peer' : 'cache/peer/peer');
     if (engine.id === 'claude' ? claudeCache(dir, out) : exists(plugin) && fs.readdirSync(plugin).length) {
       out.error('Review possible duplicate ' + engine.id + ' plugin at ' + plugin + ' before linking. See INSTALL.md.');
       clean = false;
@@ -204,7 +207,7 @@ export function runSetup(
     }
   }
   if (action === 'doctor') {
-    for (const engine of [...engines, 'copilot', 'grok'])
+    for (const engine of new Set([...engines, 'copilot', 'grok']))
       out.info(engine + ': skill loading not verified in a fresh session.');
     const status = runLinked('check');
     const reviewers = reviewerLinks(host, null, out);

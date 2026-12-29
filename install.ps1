@@ -4,7 +4,7 @@ param(
     [string] $Action = 'install',
     [string] $From,
     [string] $Repo,
-    [ValidateSet('codex','claude','antigravity')]
+    [ValidateSet('codex','claude','antigravity','copilot')]
     [string] $Engine,
     [ValidateSet('packaged','linked')]
     [string] $Antigravity,

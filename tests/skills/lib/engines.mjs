@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { antigravity } from './engine-antigravity.mjs';
+import { copilot } from './engine-copilot.mjs';
 import { parseJsonLines } from './trace-lines.mjs';
 
 // A full model identifier: lower-case name paired in validateSettings with
@@ -428,8 +429,76 @@ const codex = {
  * - `writesFinalReplyFile` (optional): absent or `false` means the harness
  *   writes `final.txt` from `finalReply()`; `true` assigns the engine itself
  *   that write.
+ * - `acceptsTraceBytes` (optional): absent or `false` means `attempt.mjs` and
+ *   `reinspect.mjs` decode `trace.jsonl` to a UTF-8 string before calling
+ *   `events()`; `true` passes the raw `Buffer` bytes so the adapter can decode
+ *   strictly (for example rejecting invalid UTF-8 without partial parsing).
+ * - `command()` receives `sourceLister` (optional): for a run whose source is
+ *   not yet materialized, a read-only lister over the source as it will be
+ *   materialized (`createSourceLister` in materialize.mjs), else null and the
+ *   adapter reads `sourceRoot`. It offers `exists(relative)`, which answers
+ *   conservatively: `true` means the path is present or possible, because it
+ *   is also `true` when a relative link climbs above the source root or when
+ *   the overall lookup limit leaves paths unchecked, besides ASCII
+ *   case-insensitive presence (see `createSourceLister`), and
+ *   `listDirs(relative)` (sorted exact names of direct real child directories
+ *   under an exact actual non-symlink directory, returning `[]` for linked,
+ *   missing, non-directory, invalid or preview-excluded paths) over POSIX
+ *   `/`-separated paths relative to the source root, `''` naming the root.
+ * - `command()` may also return `env`, `envPolicy`, `sourcePlan` and
+ *   `isolation`. `env` holds variables the adapter sets on the child; the
+ *   runner applies it on every attempt and retry, with or without
+ *   `envPolicy`, but keeps its own invariants: `GIT_*` variables never reach
+ *   the child and `TMPDIR`, `TMP` and `TEMP` always point into the attempt,
+ *   whatever `env` says. `envPolicy` (`{ mode: 'allowlist', allow,
+ *   allowPrefixes }`) replaces the inherited environment with the listed
+ *   names, and the runner records the inherited names it dropped, never their
+ *   values, as `environment.droppedVariables` in `command.json`; that list
+ *   leaves out the `GIT_*` variables (covered by `gitVariablesRemoved`), the
+ *   temporary-directory variables and the adapter's own variables (listed in
+ *   `adapterVariables`). Without `envPolicy` the child inherits the runner's
+ *   environment. `sourcePlan` is whatever the adapter derived from the source
+ *   to launch (Copilot: `{ addDirGrants }`); it must be a deterministic,
+ *   JSON-serializable value. Before each cell launches, the runner plans
+ *   that cell again from the materialized source and refuses it, before
+ *   creating its attempt directory, when the two `sourcePlan` values differ
+ *   by JSON serialization. `isolation` is the launch-configured isolation recorded in
+ *   `command.json`, a diagnostic record only.
+ * - `prepareAttempt({ attemptDir, plan })` (optional) runs after the
+ *   workspace is materialized and before launch, for files the launch needs
+ *   (such as an attempt-owned settings file); an error it throws stops the
+ *   attempt before anything is launched.
+ * - `observeIsolation({ attemptDir, command, workspace, sourceRoot, events })`
+ *   (optional) inspects the retained attempt after the run and on every
+ *   reinspection (receiving normalized `events` when available) and returns
+ *   `{ certificationEligible, ineligibleReasons, … }`.
+ *   A behavioral attempt it finds ineligible is recorded as `diagnostic-only`:
+ *   retained and reported, never certified or retried. Adapters without it
+ *   keep their existing statuses. The runner records the result as
+ *   `observedIsolation` in `inspection.json` and `attempt.json`.
+ * - `events()` may add two normalized fields that inspection branches on.
+ *   A `Skill` tool event may carry `completion`: `pending` (started, never
+ *   answered), `succeeded`, `denied` or `failed`. With `completion` present,
+ *   only a `succeeded` call whose `input.skill` is exactly the skill's name
+ *   or `<namespace>:<name>` counts as an invocation; without it, the legacy
+ *   rule applies (the call's input mentions the name). A `Read` or shell
+ *   event may carry `readMeta` with `provider`, `failed` (the call failed)
+ *   and `kind`. A `metadata-summary` `Read` (Antigravity) returns a summary
+ *   rather than file text and adds `completed`, `summary` (`{ lines, bytes }`
+ *   or null) and the requested `startLine`, `endLine` and `byteOffset`; it is
+ *   judged by `CLASSIFIER.metadataReadRule`. A `raw-content` event (Copilot)
+ *   returns file text and adds `provenanceCheck: 'candidate-path'` and, for a
+ *   `Read`, `bounded` (a range was requested); it is judged by
+ *   `CLASSIFIER.candidateReadRule`. Events without `readMeta` keep the legacy
+ *   read rules. Copilot's normalizer (`engine-copilot.mjs`) maps only
+ *   recognized tools to shared roles (`Read`, `Edit`, `Write`, `Glob`, `Grep`,
+ *   `Skill`, or `command`), namespaces every other valid tool name as
+ *   `copilot:<name>`, and synthesizes `file_path` only for recognized file
+ *   tools (`view`, `edit`, `create`) so unknown tools never enter a legacy
+ *   role or read path; standing adapters (`claude`, `codex`, `antigravity`)
+ *   preserve their existing tool-normalization behavior.
  */
-export const ENGINES = { claude, codex, antigravity };
+export const ENGINES = { claude, codex, antigravity, copilot };
 
 export function engineFor(name) {
   if (!Object.hasOwn(ENGINES, name))
@@ -442,10 +511,11 @@ export function engineFor(name) {
  * model and engine (any non-null, non-undefined effort is refused for models
  * listed in `engine.effortlessModels`, otherwise `engine` must document
  * `effort` or allow omitting it via `effortOptional`), and `verbosity` is
- * either omitted (null: the engine's default) or a value the engine accepts:
- * for Codex one of its documented levels, for Claude any non-empty style name
- * (since custom output styles are named freely), and for Antigravity omitted
- * only (`antigravity` accepts no verbosity override).
+ * either omitted (`null`: the engine's default) or a value the engine's
+ * declared capabilities permit: any non-empty trimmed string when
+ * `engine.acceptsCustomVerbosity` is true, or a member of `engine.verbosities`
+ * otherwise. Antigravity and Copilot declare `verbosities: []` and
+ * `acceptsCustomVerbosity: false`, so both require omitting verbosity (`null`).
  */
 export function validateSettings(engineName, model, effort, verbosity = null) {
   const engine = engineFor(engineName);

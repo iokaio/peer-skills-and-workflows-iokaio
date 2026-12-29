@@ -1,6 +1,6 @@
 # Performance
 
-Authority: `quality:corrabora/core-qualities/performance`
+Authority: `quality:corrobora/core-qualities/performance`
 
 Version: `1.0.0`
 
@@ -12,7 +12,7 @@ Quality-significant operations respond within stated time, rate, resource, and c
 
 **Responsiveness.** Quality-significant operations have stated latency budgets at meaningful percentiles and meet those budgets under the stated load and payload conditions.
 
-- Stable identifier: `quality:corrabora/core-qualities/performance#PE1`
+- Stable identifier: `quality:corrobora/core-qualities/performance#PE1`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise an eligible operation under its stated load, payload class, percentile, and measurement point.
@@ -24,7 +24,7 @@ Quality-significant operations respond within stated time, rate, resource, and c
 
 **Throughput and timeliness.** The subject sustains stated request, event, and batch rates, and deadline-bearing work completes within its stated window.
 
-- Stable identifier: `quality:corrabora/core-qualities/performance#PE2`
+- Stable identifier: `quality:corrobora/core-qualities/performance#PE2`
 - Applicability: always considered
 - Scenario prompts:
   - Offer the stated rate and exercise expiry, propagation, or scheduled work against its deadline.
@@ -36,7 +36,7 @@ Quality-significant operations respond within stated time, rate, resource, and c
 
 **Resource efficiency.** Memory, processor, storage, and connection use remain bounded and proportionate to the unit of work, with no leak or unrelated-state scaling across an operation boundary.
 
-- Stable identifier: `quality:corrabora/core-qualities/performance#PE3`
+- Stable identifier: `quality:corrobora/core-qualities/performance#PE3`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise representative and boundary workloads through steady state and recovery.
@@ -48,7 +48,7 @@ Quality-significant operations respond within stated time, rate, resource, and c
 
 **Capacity.** Operating limits exist for bounded resources and behavior at and beyond each limit is an explicit rejection, shedding, or backpressure decision.
 
-- Stable identifier: `quality:corrabora/core-qualities/performance#PE4`
+- Stable identifier: `quality:corrobora/core-qualities/performance#PE4`
 - Applicability: always considered
 - Scenario prompts:
   - Exercise each stated boundary and at least one beyond-boundary case.

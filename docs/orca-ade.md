@@ -43,8 +43,9 @@ Give the agent running inside Orca this instruction.
    with one `peer-successor` group. Check `agy plugin list --json`. Antigravity
    may skip Windows junctions. Other hosts default to links. Never add a
    second successor hook source or install this as an Orca IDE plugin.
-   Grok and Copilot read `~/.agents/skills` alongside Codex and receive no
-   successor hooks. Check both private skill directories for duplicates.
+   Grok and Copilot share Codex skills by default. An explicit `COPILOT_HOME`
+   selects a separate directory. Setup keeps Orca hooks and adds a separate
+   Copilot successor file. Verify delivery in a new session. Grok has no successor hooks.
    See [migration](../INSTALL.md#replace-an-original-installation).
 5. Before starting an owned run, verify that the target project's
    `.peer-skills-and-workflows/` directory is untracked and ignored. With

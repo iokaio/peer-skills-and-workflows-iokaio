@@ -2,7 +2,7 @@
 
 Six repository lints hold this repository's source placement and content
 references: five adapt the house rules defined in
-[shared-lints](https://github.com/corrabora/shared-lints/tree/main/docs/guidance)
+[shared-lints](https://github.com/corrobora-io/shared-lints/tree/main/docs/guidance)
 to a JavaScript and Markdown repository, and `no-finding-refs-lint` enforces the
 local rule against numbered finding references. Commit messages are held to
 the external-reference rules by the
