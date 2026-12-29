@@ -1488,7 +1488,11 @@ test('Copilot locateLog admits canonical regular files before target stat or rea
 
   // 3. The shared resolver returns the admitted path, and currentSession resolves it once.
   assert.equal(
-    resolveSessionLog('copilot', aliasLink, { home, env: { LOCALAPPDATA: home, COPILOT_HOME: copilotHome } }),
+    resolveSessionLog('copilot', aliasLink, {
+      platform: process.platform,
+      home,
+      env: { LOCALAPPDATA: home, COPILOT_HOME: copilotHome },
+    }),
     validLog,
   );
   const origRealpathSync = fs.realpathSync;

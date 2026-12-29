@@ -269,7 +269,7 @@ test('Copilot Git-backed marketplace catalog and payload manifest follow the unv
   assert.equal(payloadHooks.version, 1);
   assert.deepEqual(Object.keys(payloadHooks.hooks).sort(), ['agentStop', 'sessionStart', 'userPromptSubmitted']);
 
-  const { checkPluginPackage } = await import(path.join(root, 'tools/lib/plugin-package.mjs'));
+  const { checkPluginPackage } = await import('../lib/plugin-package.mjs');
   for (const target of [catalogPath, payloadManifestPath]) {
     const copy = copyPackageFixture('peer-copilot-missing-');
     try {
@@ -288,7 +288,7 @@ test('Copilot Git-backed marketplace catalog and payload manifest follow the unv
 });
 
 test('package validation rejects conflicting duplicate JSON members at any depth with file and member path', async () => {
-  const { checkPluginPackage } = await import(path.join(root, 'tools/lib/plugin-package.mjs'));
+  const { checkPluginPackage } = await import('../lib/plugin-package.mjs');
   const cases = [
     {
       name: 'copilot manifest duplicate hooks',
@@ -336,7 +336,7 @@ test('package validation rejects conflicting duplicate JSON members at any depth
 });
 
 test('package validation rejects invalid UTF-8 bytes and BOM while preserving valid Unicode', async () => {
-  const { checkPluginPackage } = await import(path.join(root, 'tools/lib/plugin-package.mjs'));
+  const { checkPluginPackage } = await import('../lib/plugin-package.mjs');
   const target = 'plugins/peer/.github/plugin/plugin.json';
   // 1. Invalid UTF-8 byte inside a Copilot declaration string must be refused naming the file.
   const invalidCopy = copyPackageFixture('peer-invalid-utf8-');

@@ -2181,6 +2181,11 @@ function evaluate(caseDef, { exit, files, reads, sourceReads = {}, workspace = n
  * text does not start with `root`.
  */
 function rawSuffixWithin(root, linkText) {
+  // Windows resolves parent segments lexically and readlink uses native separators.
+  if (process.platform === 'win32') {
+    root = root.replaceAll('\\', '/');
+    linkText = path.normalize(linkText).replaceAll('\\', '/');
+  }
   if (linkText === root) return '';
   return linkText.startsWith(`${root}/`) ? linkText.slice(root.length + 1) : null;
 }
@@ -2243,7 +2248,7 @@ function sourceDrift(sourceRoot, sourceManifest, relative, realSource = undefine
             current.length = 0;
             if (insideRel) queue.unshift(...insideRel.split('/'));
           } else {
-            queue.unshift(...linkText.split('/'));
+            queue.unshift(...linkText.split(path.sep));
           }
           continue;
         }

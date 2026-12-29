@@ -1135,11 +1135,11 @@ test('manifest verification preserves parent segments through absolute directory
     'unchanged jump/.. target records no drift',
   );
 
-  // Mutate the real opened file (deep/real-docs/writing-guidance.md) while leaving the lexical decoy unchanged.
+  // Write through the link so the changed file is the one the host actually opens.
   const driftedRoot = makeJumpSource('jump-dotdot-drifted');
   const driftedManifest = manifestOf(driftedRoot);
   fs.writeFileSync(
-    path.join(driftedRoot, 'deep', 'real-docs', 'writing-guidance.md'),
+    path.join(driftedRoot, 'docs', 'writing-guidance.md'),
     GUIDANCE_TEXT.replace('Select before drafting.', 'Select before drafting (drifted).'),
   );
   const drifted = inspect(driftedRoot, driftedManifest);
