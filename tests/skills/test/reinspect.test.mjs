@@ -1352,14 +1352,18 @@ test('assertCoherentPair POSIX single-quotes spaced and apostrophe-bearing run d
   assert.ok(argToken.startsWith("'") && argToken.endsWith("'"), `POSIX single-quoted runDir (got ${argToken})`);
 
   // Verify /bin/sh parses the recovery command's --run-dir value as one exact argument.
-  const parsed = spawnSync('/bin/sh', ['-c', `set -- ${command}; printf '%s\\0' "$@"`], { encoding: 'utf8' });
+  const shell =
+    process.platform === 'win32'
+      ? path.resolve(spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim(), '../../../bin/sh.exe')
+      : '/bin/sh';
+  const parsed = spawnSync(shell, ['-c', `set -- ${command}; printf '%s\\0' "$@"`], { encoding: 'utf8' });
   assert.equal(parsed.status, 0, parsed.stderr);
   const argv = parsed.stdout.split('\0').slice(0, -1);
   assert.deepEqual(argv, ['node', 'tests/skills/run.mjs', 'inspect', '--run-dir', canonicalRunDir]);
 
   // Running the emitted recovery command in /bin/sh recovers a reportable pair.
   const repoRoot = path.resolve(path.dirname(runner), '..', '..');
-  const recovered = spawnSync('/bin/sh', ['-c', command], { cwd: repoRoot, encoding: 'utf8' });
+  const recovered = spawnSync(shell, ['-c', command], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(recovered.status, 0, recovered.stderr);
   assert.doesNotThrow(() => buildReport({ runDir: canonicalRunDir, standingEngines: ['claude'], replicates: 1 }));
 });

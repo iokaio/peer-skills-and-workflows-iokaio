@@ -85,6 +85,45 @@ test('workflow installs user hooks, preserves other settings and uninstalls only
   assert.equal(fs.readFileSync(toml, 'utf8'), '# existing trust and settings\n');
 });
 
+test(
+  'Windows hook publication retries sharing errors and preserves edits during the wait',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    const rename = fs.renameSync;
+    let target;
+    let calls;
+    let edited;
+    t.mock.method(fs, 'renameSync', (temp, file) => {
+      if (file === target && ++calls === 1) {
+        if (edited) write(file, { user: 'changed' });
+        throw Object.assign(new Error('busy'), { code: 'EPERM' });
+      }
+      return rename(temp, file);
+    });
+    for (edited of [false, true]) {
+      const home = fs.mkdtempSync(path.join(scratch, 'rename-'));
+      [target] = settings(home);
+      write(target, { user: 'original' });
+      calls = 0;
+      const messages = [];
+      const status = runInstall(['link', 'workflow', '--engine', 'codex'], {
+        host: { home, platform: process.platform, env: {} },
+        sourceRoot: root,
+        out: { info() {}, error: (line) => messages.push(line) },
+      });
+      assert.equal(status, edited ? 1 : 0, messages.join('\n'));
+      assert.equal(calls, edited ? 1 : 2);
+      if (edited) {
+        assert.match(messages.join('\n'), /changed during installation/);
+        assert.deepEqual(read(target), { user: 'changed' });
+      } else {
+        assert.equal(read(target).user, 'original');
+        assert.ok(read(target).hooks.SessionStart);
+      }
+    }
+  },
+);
+
 test('relink replaces only installer-owned legacy Windows Codex hooks', { skip: process.platform !== 'win32' }, () => {
   const home = path.join(scratch, 'legacy-codex');
   success(run(home, 'link'));

@@ -15,6 +15,7 @@ package.json text eol=lf
 defaults.yaml text eol=lf
 .antigravity-plugin/** text eol=lf
 .claude-plugin/** text eol=lf
+.github/plugin/** text eol=lf
 .codex-plugin/** text eol=lf
 .agents/** text eol=lf
 hooks/** text eol=lf

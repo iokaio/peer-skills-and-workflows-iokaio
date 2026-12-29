@@ -34,6 +34,35 @@ test('command help never executes a fixture mutation', () => {
   assert.deepEqual({ ...after, calls: [] }, before);
 });
 
+test(
+  'Windows fixture retries a sharing error while a previous lock is being deleted',
+  { skip: process.platform !== 'win32' },
+  () => {
+    const cwd = fs.mkdtempSync(path.join(scratch, 'sharing-'));
+    const preload = path.join(cwd, 'sharing.cjs');
+    fs.writeFileSync(
+      preload,
+      [
+        "const fs = require('node:fs');",
+        'const open = fs.openSync;',
+        "const errors = ['EPERM', 'EBUSY'];",
+        'fs.openSync = (file, ...args) => {',
+        "  if (String(file).endsWith('.fixture.lock') && errors.length) throw Object.assign(new Error('busy'), { code: errors.shift() });",
+        '  return open(file, ...args);',
+        '};',
+        "process.on('exit', () => { if (errors.length) process.exitCode = 1; });",
+      ].join('\n'),
+    );
+    const result = spawnSync(process.execPath, ['--require', preload, source, 'setup', helper, 'codex'], {
+      cwd,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.existsSync(path.join(cwd, '.fixture.lock')), false);
+    assert.deepEqual(JSON.parse(result.stdout).calls, []);
+  },
+);
+
 test('parallel guide discovery retains every call without losing fixture state', async () => {
   const cwd = fs.mkdtempSync(path.join(scratch, 'parallel-'));
   const before = run(cwd, source, 'setup', helper, 'claude');

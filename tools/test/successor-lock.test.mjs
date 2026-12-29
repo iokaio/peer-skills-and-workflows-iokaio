@@ -56,6 +56,27 @@ test('acquireLockSync acquires immediately and fails fast on EEXIST without watc
   }
 });
 
+test('Codex and Claude allow 300 ms for a competing update and preserve a held lock', async () => {
+  for (const engine of ['codex', 'claude']) {
+    const dir = fs.mkdtempSync(path.join(scratch, 'brief-'));
+    const lock = path.join(dir, '.lock');
+    fs.writeFileSync(lock, 'holder');
+    const timers = fakeTimers();
+    const watcher = fakeWatcher();
+    const pending = withHookLock(dir, () => assert.fail('still held'), {
+      engine,
+      watch: () => watcher,
+      elapsedMs: () => 500,
+      ...timers,
+    });
+    assert.equal(timers.pending[0].ms, 300);
+    timers.pending[0].fn();
+    await assert.rejects(pending, /EEXIST/);
+    assert.equal(watcher.closed, true);
+    assert.equal(fs.readFileSync(lock, 'utf8'), 'holder');
+  }
+});
+
 test('withHookLock closes the setup race via immediate recheck and closes the watcher', async () => {
   const dir = path.join(scratch, 'setup-race');
   fs.mkdirSync(dir, { recursive: true });

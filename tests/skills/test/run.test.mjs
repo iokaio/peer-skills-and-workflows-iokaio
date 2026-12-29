@@ -154,6 +154,12 @@ test('directory runs retain vendored packages and refuse changed inputs or retai
   assert.throws(() => plan({ ...options, runDir: path.join(dir, 'run') }), /inside the checkout/);
   executeRun(plan(options), { out: quiet });
   const kept = path.join(runDir, 'source');
+  const preview = createSourceLister({ kind: 'directory', dir, preview: true });
+  for (const name of [runtime, plugin, dev]) {
+    assert.equal(preview.exists(name), fs.existsSync(path.join(kept, name)));
+    const vendor = path.posix.dirname(path.posix.dirname(path.posix.dirname(name)));
+    if (name !== dev) assert.ok(preview.listDirs(vendor).includes('node_modules'));
+  }
   for (const name of [runtime, plugin]) assert.equal(fs.readFileSync(path.join(kept, name), 'utf8'), '{}');
   assert.equal(fs.existsSync(path.join(kept, dev)), false);
   fs.writeFileSync(path.join(dir, dev), 'new development dependency');
@@ -3911,10 +3917,12 @@ test('directory preview and pinned Git-tree preview agree with launch on absolut
   fs.symlinkSync(path.join(extJump, 'jump'), path.join(dirSrc, '.github', 'bridge'));
   fs.symlinkSync('bridge/../real-skills', path.join(dirSrc, '.github', 'skills'));
 
+  // Windows resolves parent segments lexically before traversing a directory link.
+  const throughJump = fs.existsSync(path.join(extJump, 'jump') + '/../real-skills');
   const dirPreview = createSourceLister({ kind: 'directory', dir: dirSrc, preview: true });
   assert.equal(
     dirPreview.exists('.github/skills'),
-    false,
+    throughJump,
     'directory preview does not simplify .. before resolving an absolute directory link',
   );
   const dirRun = path.join(scratch, 'runs', 'copilot-dir-abs-jump-dotdot');
@@ -3966,7 +3974,7 @@ test('directory preview and pinned Git-tree preview agree with launch on absolut
   const treeJumpId = commitTree(treeJumpRepo);
   assert.equal(
     createSourceLister({ kind: 'tree', repo: treeJumpRepo, tree: treeJumpId }).exists('.github/skills'),
-    false,
+    throughJump,
     'Git-tree preview preserves .. after an absolute directory link',
   );
 });

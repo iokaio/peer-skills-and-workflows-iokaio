@@ -91,12 +91,9 @@ export function directoryDigest(source) {
   return digestOfManifest(manifestOf(source, { include: includeSource }));
 }
 
-/** Directory names a source directory never contributes to its materialized copy. */
-const EXCLUDED_SOURCE_NAMES = new Set(['.git', 'node_modules']);
-
-/** True when a source directory's entry named `name` is left out of its materialized copy. */
-export function excludedFromSource(name) {
-  return EXCLUDED_SOURCE_NAMES.has(name);
+/** Preview the same exclusions as the directory copy, including the two vendor trees. */
+export function excludedFromSource(name, parent = '') {
+  return !includeSource(parent ? parent + '/' + name : name);
 }
 
 /** Copy a source directory into `dest` and return its file manifest and sorted directory paths. */
@@ -234,7 +231,9 @@ function existsFolded(relative, entryReader) {
             if (fs.existsSync(hostPathThroughLink(target, queue))) return true;
             continue;
           }
-          if (walk([...current], [...target.split('/'), ...queue], hops + 1)) return true;
+          // Git stores slash-separated targets. Windows readlink can return backslashes.
+          const segments = process.platform === 'win32' ? target.split(/[\\/]/) : target.split('/');
+          if (walk([...current], [...segments, ...queue], hops + 1)) return true;
           continue;
         }
         if (queue.length > 0 && kind !== 'dir') continue;
@@ -314,9 +313,11 @@ export function createSourceLister(source) {
     const resolveRealDir = (relative) => {
       if (!relative) return source.dir;
       let current = source.dir;
+      let parent = '';
       for (const segment of relative.split('/')) {
         if (segment === '' || segment === '.' || segment === '..') return null;
-        if (exclude && excludedFromSource(segment)) return null;
+        if (exclude && excludedFromSource(segment, parent)) return null;
+        parent = parent ? parent + '/' + segment : segment;
         // Only an exact entry of its parent counts, so a case-insensitive host
         // cannot admit a misspelled case that the Git-tree reader rejects.
         const siblings = readParentNames(current);
@@ -346,7 +347,7 @@ export function createSourceLister(source) {
           }
           indexes.set(
             key,
-            foldedIndex(names, (name) => exclude && excludedFromSource(name)),
+            foldedIndex(names, (name) => exclude && excludedFromSource(name, key)),
           );
         }
         return indexes.get(key).get(folded) ?? [];
@@ -381,7 +382,7 @@ export function createSourceLister(source) {
           return [];
         }
         return entries
-          .filter((entry) => entry.isDirectory() && (!exclude || !excludedFromSource(entry.name)))
+          .filter((entry) => entry.isDirectory() && (!exclude || !excludedFromSource(entry.name, relative)))
           .map((entry) => entry.name)
           .sort();
       },
