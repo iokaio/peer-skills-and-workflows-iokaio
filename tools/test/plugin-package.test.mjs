@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { runCheck } from '../../devops/scripts/check.mjs';
 import { registry, runCheckSuite } from '../../devops/scripts/lint.mjs';
 import { archiveReleaseUrl, SEMVER, SHA256_HEX } from '../lib/plugin-archive-format.mjs';
+import { probeCodexHooks } from '../lib/setup-hooks.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (relative) => {
@@ -63,6 +64,18 @@ test('root catalogs and payload follow the hybrid release-archive and Git-backed
       ]);
     }
   }
+});
+
+test('packaged Codex commands restore a registered session after plugin root expansion', () => {
+  const plugin = path.join(root, 'plugins', 'peer');
+  const manifest = read('plugins/peer/.codex-plugin/plugin.json');
+  const { hooks } = read(path.join('plugins/peer', manifest.hooks));
+  for (const groups of Object.values(hooks)) {
+    const handler = groups[0].hooks[0];
+    assert.equal(handler.command, 'node "${PLUGIN_ROOT}/tools/successor.mjs" hook --engine codex');
+    handler.command = handler.command.replace('${PLUGIN_ROOT}', () => plugin);
+  }
+  probeCodexHooks(hooks);
 });
 
 test('the offline gate validates the native package and rejects drift', async (t) => {

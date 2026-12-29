@@ -247,15 +247,25 @@ export function readChain(root) {
   }
   return s;
 }
-function locked(root, action) {
+function locked(root, action, retryBusy = false) {
   const lock = path.join(root, '.lock');
   let fd;
-  try {
-    fd = fs.openSync(lock, 'wx', 0o600);
-  } catch (e) {
-    throw new Error(`${lock}: ${e.code}; another state update may be active; inspect before removing a stale lock`, {
-      cause: e,
-    });
+  // A hook can race a manual observation. Retry exclusive acquisition only,
+  // never the action or cleanup, and never remove another writer's lock.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fd = fs.openSync(lock, 'wx', 0o600);
+      break;
+    } catch (e) {
+      if (!retryBusy || e.code !== 'EEXIST' || attempt === 4)
+        throw new Error(
+          `${lock}: ${e.code}; another state update may be active; inspect before removing a stale lock`,
+          {
+            cause: e,
+          },
+        );
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * 2 ** attempt);
+    }
   }
   try {
     fs.writeFileSync(fd, String(process.pid));
@@ -300,6 +310,10 @@ export function register(s, caller, host = hostContext()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   atomic(file, { version: 1, engine: caller.engine, session: caller.session, root: s.root });
 }
+function resolveTranscript(log) {
+  // Codex can supply an extended Windows path. Node's JS resolver treats its drive as a directory.
+  return process.platform === 'win32' && log.startsWith('\\\\?\\') ? fs.realpathSync.native(log) : fs.realpathSync(log);
+}
 // Callers may supply an explicit log after locate's marker fallback. Its root
 // identity still has to match the caller; a parent's/subagent's log is refused.
 export function currentSession({ engine, session, log, host = hostContext() }) {
@@ -314,7 +328,7 @@ export function currentSession({ engine, session, log, host = hostContext() }) {
     text(session),
     'current session identity is unavailable; use succession.mjs marker and locate, then supply --session and --log',
   );
-  log = fs.realpathSync(log);
+  log = resolveTranscript(log);
   const observed = readSessionIdentity(engine, fs.readFileSync(log, 'utf8'), log);
   const established = establishLog(engine, log, observed, session);
   assert(established.ok, `cannot establish current session: ${established.reason}`);
@@ -486,7 +500,7 @@ function verifyConfirmations(t) {
   return history.at(-1)?.file ?? t.confirmation;
 }
 export function update(root, caller, action, options = {}, host = hostContext()) {
-  return locked(root, () => {
+  const apply = () => {
     const s = readChain(root);
     if (
       action === 'resume-cancelled' &&
@@ -745,11 +759,12 @@ export function update(root, caller, action, options = {}, host = hostContext())
       return s;
     } else throw new Error(`unknown succession action ${action}`);
     return save(s);
-  });
+  };
+  return locked(root, apply, action === 'observe' && options.fromHook === true);
 }
 
 function matchesHookTranscript(transcript, expected) {
-  const actual = fs.realpathSync(transcript);
+  const actual = resolveTranscript(transcript);
   if (actual === expected) return true;
   // Claude can vary the casing of a Windows project folder (D--code vs d--code).
   // Case-sensitive directories can contain both names, so verify file identity.
@@ -924,7 +939,7 @@ export function hook(engine, input, { host = hostContext(), skill } = {}) {
     event,
     caller,
     skill,
-    () => report(update(s.root, caller, 'observe', {}, host)).countsReport,
+    () => report(update(s.root, caller, 'observe', { fromHook: true }, host)).countsReport,
   );
   return event.output(message, continueOnStop);
 }

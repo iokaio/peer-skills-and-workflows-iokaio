@@ -34,7 +34,7 @@ git pull --ff-only
 
 The wrapper checks that `origin` identifies `iokaio/peer-skills-and-workflows-iokaio`
 and expects a regular clone with its own `.git/config`.
-Use `node tools/ioka.mjs doctor` on any supported platform without PowerShell.
+Use `node tools/setup.mjs doctor` on any supported platform without PowerShell.
 Actions take the same names. Use `--from`, `--repo` and `--preview` for the Node CLI.
 
 The first diagnostic normally exits 1 on a new machine. It checks the generated
@@ -44,12 +44,26 @@ plan workers and where their defaults came from. Pass `-Repo <project-root>`
 for project overrides. It cannot establish model availability, hook trust,
 runtime access or which skills a running agent has loaded.
 
+For a detected Codex engine, add `-CheckHooks` to `doctor` or `setup-orca`
+(`--check-hooks` in Node). The check runs this checkout's linked commands
+in a temporary registered session through PowerShell on Windows or `sh`
+elsewhere. It checks both reminders, Stop continuation and loop prevention,
+and rejection of a different transcript. Windows also exercises extended
+paths. The check removes the temporary session and leaves real counters,
+settings and trust alone. Setup runs the check before writing changes.
+Doctor reports installed definitions separately. Verify delivery in a real
+session using [successor mechanics](skills/successor/references/mechanics.md#hook-reminders).
+
 ## Orca setup
+
+For an existing installation, follow [Upgrade an Orca host](docs/orca-ade.md#upgrade-an-orca-host).
+The PowerShell entry point is unchanged. Direct Node callers should use
+`tools/setup.mjs` after updating the checkout.
 
 From the permanent clone with Orca running, run `.\install.ps1 setup-orca -Preview`.
 Review proposed changes and stop any other sessions using the old links.
 Run `.\install.ps1 setup-orca` and then `.\install.ps1 doctor -Live`.
-Use `node tools/ioka.mjs setup-orca` and `doctor --live` without PowerShell.
+Use `node tools/setup.mjs setup-orca` and `doctor --live` without PowerShell.
 Setup checks live models for all assigned roles and detects a single old
 linked checkout. It backs up affected hook settings, receipts and a link
 manifest under `~/.agents/.iokaio-backups` before changing them. It installs
@@ -70,7 +84,7 @@ Keep `agy` on PATH. The installer checks the full package contents and
 `agy plugin list --json`. It removes only owned Antigravity linked hooks.
 To do that separately, run `.\install.ps1 unlink-hooks -Engine antigravity -Preview`,
 then repeat without `-Preview`. Shared links stay intact. The Node equivalent
-is `node tools/ioka.mjs unlink-hooks --engine antigravity`.
+is `node tools/setup.mjs unlink-hooks --engine antigravity`.
 
 An exact manual package is accepted. Run `update` to record its fingerprint.
 If an older manual copy has no receipt, first verify its source and preserve

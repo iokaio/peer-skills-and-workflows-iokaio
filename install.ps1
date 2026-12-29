@@ -11,12 +11,14 @@ param(
     [string[]] $WorkerProfile,
     [string[]] $Assign,
     [switch] $Live,
+    [switch] $CheckHooks,
     [switch] $Preview
 )
 
 $ErrorActionPreference = 'Stop'
-$arguments = @((Join-Path $PSScriptRoot 'tools/ioka.mjs'), $Action.ToLowerInvariant())
+$arguments = @((Join-Path $PSScriptRoot 'tools/setup.mjs'), $Action.ToLowerInvariant())
 if ($Live) { $arguments += '--live' }
+if ($CheckHooks) { $arguments += '--check-hooks' }
 if ($Preview) { $arguments += '--preview' }
 if ($Engine) { $arguments += @('--engine', $Engine.ToLowerInvariant()) }
 if ($Antigravity) { $arguments += @('--antigravity', $Antigravity.ToLowerInvariant()) }

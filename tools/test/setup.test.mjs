@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cloneOrigin, runIoka } from '../ioka.mjs';
+import { cloneOrigin, runSetup } from '../setup.mjs';
 import { runInstall } from '../install.mjs';
 import { sourceRoot } from '../lib/cli.mjs';
 import { PACKAGE_SKILLS } from '../lib/install.mjs';
 import { HOOK_RECEIPT_NAME } from '../lib/install-engines.mjs';
-import { prerequisite } from '../lib/ioka-orca.mjs';
-import { packagePlan } from '../lib/ioka-profiles.mjs';
+import { prerequisite } from '../lib/setup-orca.mjs';
+import { packagePlan } from '../lib/setup-profiles.mjs';
 
 function write(file, text = '') {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -17,7 +17,7 @@ function write(file, text = '') {
 }
 
 function fixture(t) {
-  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ioka test ')));
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'setup test ')));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const host = { home, platform: process.platform, env: { ORCA_CLI_COMMAND: process.execPath } };
   const log = [];
@@ -39,11 +39,12 @@ function fixture(t) {
   write(path.join(old, 'docs', 'guidance', 'codex-session-instructions.txt'), 'old sample');
   const readOrigin = (root) =>
     root === sourceRoot ? 'https://github.com/iokaio/peer-skills-and-workflows-iokaio.git' : cloneOrigin(root);
-  const run = (...args) => runIoka([...args, '--antigravity', 'linked'], { host, out, readOrigin });
-  const mixed = (plugin, ...args) => runIoka([...args, '--antigravity', 'packaged'], { host, out, readOrigin, plugin });
+  const run = (...args) => runSetup([...args, '--antigravity', 'linked'], { host, out, readOrigin });
+  const mixed = (plugin, ...args) =>
+    runSetup([...args, '--antigravity', 'packaged'], { host, out, readOrigin, plugin });
   const installOld = () => assert.equal(runInstall(['link'], { host, out, sourceRoot: old }), 0, log.join('\n'));
   const setup = (call, ...args) =>
-    runIoka(['setup-orca', '--antigravity', 'linked', ...args], { host, out, readOrigin, call });
+    runSetup(['setup-orca', '--antigravity', 'linked', ...args], { host, out, readOrigin, call });
   return { home, host, out, old, shared, claude, settings, receipt, hooks, run, log, installOld, setup, mixed };
 }
 
@@ -72,7 +73,8 @@ test('Orca setup fails closed, previews, backs up the previous installation and 
     return { scope: 'global', skills: [] };
   };
   const first = models.shift();
-  assert.equal(setup(call, '--preview'), 0);
+  assert.equal(setup(call, '--preview', '--check-hooks'), 0, log.join('\n'));
+  assert.ok(log.some((line) => line.includes('synthetic hooks passed')));
   assert.ok(log.some((line) => line.includes('Recommendation unavailable: planner')));
   assert.throws(() => setup(call, '--assign', 'planner=astra-high'), /unavailable model/);
   assert.equal(setup(call, '--preview', '--profile', 'new=codex,gpt-6.2-sol,high', '--assign', 'planning-peer=new'), 0);
@@ -120,12 +122,28 @@ test('Orca host migration switches both skill directories and three hook scopes 
   assert.ok(log.some((l) => l.startsWith('responsible-party ')));
 });
 
+test('doctor checks registered Codex hooks only on request and keeps installed settings intact', (t) => {
+  const { run, log, shared, claude, hooks, receipt } = fixture(t);
+  assert.throws(() => run('install', '--check-hooks'), /Usage/);
+  assert.equal(run('install'), 0, log.join('\n'));
+  for (const dir of [shared, claude]) write(path.join(dir, 'orchestration', 'SKILL.md'), 'installed');
+  const before = [hooks, receipt].map((file) => fs.readFileSync(file, 'utf8'));
+  assert.equal(run('doctor'), 0, log.join('\n'));
+  assert.ok(!log.some((line) => line.includes('synthetic hooks')));
+  assert.equal(run('doctor', '--check-hooks'), 0, log.join('\n'));
+  assert.ok(log.some((line) => line.includes('synthetic hooks passed') && line.includes('trust unverified')));
+  assert.deepEqual(
+    [hooks, receipt].map((file) => fs.readFileSync(file, 'utf8')),
+    before,
+  );
+});
+
 test('the installer rejects the former standalone origin and its backup', (t) => {
   const { host, out } = fixture(t);
   for (const suffix of ['private', 'iokaio-backup']) {
     const readOrigin = () => 'https://github.com/iokaio/peer-skills-and-workflows-' + suffix + '.git';
     assert.throws(
-      () => runIoka(['doctor'], { host, out, readOrigin }),
+      () => runSetup(['doctor'], { host, out, readOrigin }),
       /expected a persistent clone of iokaio\/peer-skills-and-workflows-iokaio$/,
     );
   }
@@ -270,6 +288,8 @@ test('mixed mode removes only linked Antigravity hooks and verifies package iden
   assert.equal(mixed(plugin, 'install', '--preview'), 0);
   assert.equal(fs.readFileSync(settings, 'utf8'), original);
   assert.equal(installs, 0);
+  assert.equal(mixed(plugin, 'doctor'), 1);
+  assert.ok(log.some((line) => line.includes('needs updating')));
   assert.equal(mixed(plugin, 'install'), 0, log.join('\n'));
   assert.deepEqual(JSON.parse(fs.readFileSync(settings)), { personal: {} });
   assert.equal(mixed(plugin, 'doctor'), 0, log.join('\n'));

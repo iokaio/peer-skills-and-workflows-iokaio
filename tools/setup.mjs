@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { backup, checkCatalog, orcaCommand, prerequisite, previousSource, runtime } from './lib/ioka-orca.mjs';
-import { agy, claudeCache, packagePlan, reviewerLinks, reviewerScopes } from './lib/ioka-profiles.mjs';
+import { backup, checkCatalog, orcaCommand, prerequisite, previousSource, runtime } from './lib/setup-orca.mjs';
+import { agy, claudeCache, packagePlan, reviewerLinks, reviewerScopes } from './lib/setup-profiles.mjs';
 import { runInstall } from './install.mjs';
 import { sourceRoot, terminal } from './lib/cli.mjs';
 import { ignoreCoverage, trackedLocalPaths } from './lib/bind.mjs';
@@ -15,6 +15,8 @@ import { commandOnPath, INSTALL_ENGINES, resolveEngines } from './lib/install-en
 import { supportHooks } from './lib/install-support.mjs';
 import { hostContext } from './lib/paths.mjs';
 import { checkPluginPayload } from './lib/plugin-payload.mjs';
+import { probeCodexHooks } from './lib/setup-hooks.mjs';
+import { hookConfig } from './lib/successor.mjs';
 
 export function cloneOrigin(root) {
   return git(['config', '--file', path.join(root, '.git', 'config'), '--get-all', 'remote.origin.url']).trim();
@@ -93,7 +95,7 @@ function checkOrca(host, scopes, out) {
 }
 
 // Only the fork entry point authorizes migration. Never run code from the old checkout.
-export function runIoka(
+export function runSetup(
   argv,
   { host = hostContext(), out = terminal, readOrigin = cloneOrigin, call = runtime(host), plugin = agy } = {},
 ) {
@@ -102,6 +104,7 @@ export function runIoka(
     args,
     options: {
       live: { type: 'boolean' },
+      'check-hooks': { type: 'boolean' },
       from: { type: 'string' },
       repo: { type: 'string' },
       preview: { type: 'boolean' },
@@ -114,11 +117,12 @@ export function runIoka(
   if (
     !['install', 'doctor', 'migrate', 'update', 'setup-orca', 'unlink-hooks'].includes(action) ||
     (action === 'unlink-hooks') !== (values.engine !== undefined) ||
+    (values['check-hooks'] && !['doctor', 'setup-orca'].includes(action)) ||
     (values.antigravity !== undefined && !['linked', 'packaged'].includes(values.antigravity)) ||
     (action !== 'setup-orca' && (action === 'migrate') !== (values.from !== undefined))
   )
     throw new Error(
-      'Usage: node tools/ioka.mjs install|update|doctor|migrate|setup-orca|unlink-hooks [--engine <id>] [--antigravity linked|packaged] [--live] [--from <Corrabora clone>] [--repo <target>] [--preview]',
+      'Usage: node tools/setup.mjs install|update|doctor|migrate|setup-orca|unlink-hooks [--engine <id>] [--antigravity linked|packaged] [--live] [--check-hooks (doctor or setup-orca)] [--from <Corrabora clone>] [--repo <target>] [--preview]',
     );
   const version = git(['--version']).trim();
   out.info('Source ' + sourceRoot + ' | Node ' + process.version + ' | ' + version);
@@ -183,11 +187,31 @@ export function runIoka(
     const operation = command === 'link' ? link : checkLinks;
     return operation({ sourceRoot, scopes: sharedOnly, platform: host.platform, out, replaceFrom }) ? 0 : 1;
   };
+  if (values['check-hooks']) {
+    if (!linked.includes('codex')) {
+      out.error('Cannot check Codex hooks without a detected Codex engine.');
+      return 1;
+    }
+    try {
+      // Exercise only our generated commands. Never execute entries read from user settings.
+      probeCodexHooks(hookConfig('codex', path.join(sourceRoot, 'tools', 'successor.mjs')).hooks);
+      out.info(
+        'Codex synthetic hooks passed (SessionStart, UserPromptSubmit, Stop). Live delivery and trust unverified.',
+      );
+    } catch (error) {
+      out.error('Codex synthetic hooks failed: ' + error.message);
+      return 1;
+    }
+  }
   if (action === 'doctor') {
     for (const engine of [...engines, 'copilot', 'grok'])
       out.info(engine + ': skill loading not verified in a fresh session.');
     const status = runLinked('check');
     const reviewers = reviewerLinks(host, null, out);
+    if (packaged && !plan.ready)
+      out.error(
+        'Antigravity package or hook configuration needs updating. Review setup-orca --preview before applying.',
+      );
     return status || !current || duplicate || !ready || !reviewers || (packaged && !plan.ready) ? 1 : 0;
   }
   if (duplicate || !current || !checkReferences({ sourceRoot, out })) return 1;
@@ -252,7 +276,7 @@ if (
   fs.realpathSync.native(process.argv[1]) === fs.realpathSync.native(fileURLToPath(import.meta.url))
 ) {
   try {
-    process.exitCode = runIoka(process.argv.slice(2));
+    process.exitCode = runSetup(process.argv.slice(2));
   } catch (error) {
     terminal.error(error.message);
     process.exitCode = 1;

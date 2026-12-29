@@ -352,6 +352,65 @@ test('both engine hooks restore context, deduplicate observations, guard Stop lo
   }
 });
 
+test('hook observations retry only a busy lock and preserve a persistent lock', (t) => {
+  const f = fixture();
+  const c = session(f);
+  const s = init(f, c);
+  const lock = path.join(s.root, '.lock');
+  const input = { session_id: c.session, transcript_path: c.log, hook_event_name: 'UserPromptSubmit' };
+  const remind = () => hook('codex', input, { host: f.host, skill: '/skill' }).hookSpecificOutput.additionalContext;
+  const waits = [];
+  t.mock.method(Atomics, 'wait', (_view, _index, _value, ms) => {
+    waits.push(ms);
+    if (waits.length === 1) fs.unlinkSync(lock); // Simulate the first writer finishing.
+    return 'timed-out';
+  });
+  fs.writeFileSync(lock, 'first writer');
+  assert.throws(() => update(s.root, c, 'observe', {}, f.host), /EEXIST/);
+  assert.deepEqual(waits, []);
+  assert.match(remind(), /2\/40 turns/);
+  assert.deepEqual(waits, [20]);
+
+  fs.writeFileSync(lock, 'second writer');
+  const before = fs.readFileSync(s.counts, 'utf8');
+  assert.match(remind(), /unverified.*EEXIST/);
+  assert.deepEqual(waits, [20, 20, 40, 80, 160]);
+  assert.equal(fs.readFileSync(lock, 'utf8'), 'second writer');
+  assert.equal(fs.readFileSync(s.counts, 'utf8'), before);
+});
+
+test('explicit Codex logs resolve extended Windows paths without weakening session identity', (t) => {
+  if (process.platform !== 'win32') return t.skip('requires Windows namespaced paths');
+  const f = fixture();
+  const c = session(f);
+  const opts = { ...c, log: path.toNamespacedPath(c.log), host: f.host };
+  assert.deepEqual(currentSession(opts), c);
+  assert.throws(() => currentSession({ ...opts, session: crypto.randomUUID() }), /cannot establish current session/);
+});
+
+test('Codex hooks verify Windows namespaced transcript paths and reject a different file', (t) => {
+  if (process.platform !== 'win32') return t.skip('requires Windows namespaced paths');
+  const f = fixture();
+  const c = session(f);
+  const s = init(f, c, { turns: 2 });
+  const options = { host: f.host, skill: '/skill' };
+  const input = { session_id: c.session, transcript_path: path.toNamespacedPath(c.log) };
+  for (const hook_event_name of ['SessionStart', 'UserPromptSubmit']) {
+    const reminder = hook('codex', { ...input, hook_event_name }, options).hookSpecificOutput.additionalContext;
+    assert.match(reminder, /2\/2 turns/);
+  }
+  const stop = hook('codex', { ...input, hook_event_name: 'Stop' }, options);
+  assert.equal(stop.decision, 'block');
+  assert.match(stop.reason, /Succession is due/);
+
+  const before = fs.readFileSync(s.counts, 'utf8');
+  const copy = path.join(f.dir, 'other.jsonl');
+  fs.copyFileSync(c.log, copy);
+  const other = { ...input, hook_event_name: 'Stop', transcript_path: path.toNamespacedPath(copy) };
+  assert.match(hook('codex', other, options).reason, /hook transcript differs/);
+  assert.equal(fs.readFileSync(s.counts, 'utf8'), before);
+});
+
 function claudeProject() {
   const f = fixture();
   const dir = path.join(f.dir, 'D--code-project');

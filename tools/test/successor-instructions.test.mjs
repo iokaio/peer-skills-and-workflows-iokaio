@@ -67,6 +67,16 @@ function message(c, id, text, parentUuid = 'task-start') {
 function append(c, v) {
   fs.appendFileSync(c.log, JSON.stringify(v) + '\n');
 }
+test('Codex Stop prompts in the user channel retain their text with unverified origin', () => {
+  const { caller } = fixture('codex');
+  const text = '<hook_prompt hook_run_id="stop:1">Check succession before work.</hook_prompt>';
+  append(caller, message(caller, 'stop-reminder', text));
+  const entry = sourceMessages(caller, fs.readFileSync(caller.log), 1).entries.at(-1);
+  assert.equal(entry.channel, 'user-message');
+  assert.equal(entry.origin, 'unverified');
+  assert.deepEqual(entry.texts, [text]);
+});
+
 function capture(f, extra = {}) {
   return update(
     f.state.root,
